@@ -17,6 +17,7 @@ import {
   type DaMapFile, type DaMapRoom, type DaMapExit,
   type DaMapArt,
   EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, zoneToDamap, oppositeExit, directionBetween, artStamp,
+  LIGHT_PICTURE_FILTER,
 } from '../../damaps/damapFormat'
 import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds } from './paint'
 import { readGenieXml } from '../../damaps/readGenieXml'
@@ -30,6 +31,7 @@ interface Api {
   setTitle(t: string): void
   closeNow(): void
   onMenu(fn: (action: string) => void): void
+  setLight(on: boolean): void
   getLatest(): void
   onStatus(fn: (text: string) => void): void
   onMapsUpdated(fn: (u: { written: string[]; renamed: [string, string][] }) => void): void
@@ -239,8 +241,39 @@ function paintImage(z: number, bb: { x: number; y: number; w: number; h: number 
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(bb.w * scale)); c.height = Math.max(1, Math.round(bb.h * scale))
   paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale })
-  return new Promise(ok => c.toBlob(ok, 'image/webp', use === 'preview' ? 0.85 : 0.9))
+  // On the light background the preview is shown the way Lichborne shows it
+  // on a light theme (LIGHT_PICTURE_FILTER, drawn once here, never a live
+  // filter). The picture that's saved is always the plain one.
+  const out = use === 'preview' && lightBg ? lighten(c) : c
+  return new Promise(ok => out.toBlob(ok, 'image/webp', use === 'preview' ? 0.85 : 0.9))
 }
+function lighten(src: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = src.width; c.height = src.height
+  const ctx = c.getContext('2d')
+  if (!ctx) return src
+  ctx.filter = LIGHT_PICTURE_FILTER
+  ctx.drawImage(src, 0, 0)
+  return c
+}
+// ── Light background ────────────────────────────────────────────────────────
+// View → Light background. Only the editor's look changes; maps and saved
+// pictures are the same either way.
+
+let lightBg = localStorage.getItem('damaps-editor.theme') === 'light'
+function applyTheme() {
+  if (lightBg) document.documentElement.dataset.theme = 'light'
+  else delete document.documentElement.dataset.theme
+  api.setLight(lightBg)
+}
+function toggleLight() {
+  lightBg = !lightBg
+  localStorage.setItem('damaps-editor.theme', lightBg ? 'light' : 'dark')
+  applyTheme()
+  scheduleArt()
+}
+applyTheme()
+
 function toggleArt() {
   artOn = !artOn
   localStorage.setItem('damaps-editor.art', artOn ? 'on' : 'off')
@@ -893,6 +926,7 @@ api.onMenu(async a => {
     case 'delete': return deleteSelection()
     case 'fit': fit(); return updateStatus()
     case 'help': $('#help').hidden = false; return
+    case 'light': return toggleLight()
   }
 })
 

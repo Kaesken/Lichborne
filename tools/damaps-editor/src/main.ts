@@ -64,6 +64,8 @@ function menu() {
     ] },
     { label: 'View', submenu: [
       { label: 'Fit map to window   (F)', click: () => send('fit') },
+      { id: 'light', label: 'Light background', type: 'checkbox', click: () => send('light') },
+      { type: 'separator' },
       { role: 'togglefullscreen' },
       { role: 'toggleDevTools' },
     ] },
@@ -214,6 +216,12 @@ ipcMain.handle('show-art', (_e, mapPath: string) => {
   return shell.openPath(dir)
 })
 ipcMain.on('dirty', (_e, d: boolean) => { dirty = d })
+// the window says which background it's on, so the View menu's tick matches
+ipcMain.on('light', (_e, on: boolean) => {
+  const item = Menu.getApplicationMenu()?.getMenuItemById('light')
+  if (item) item.checked = on
+  win?.setBackgroundColor(on ? '#f7f5f0' : '#1b1d22')
+})
 ipcMain.on('title', (_e, t: string) => win?.setTitle(t))
 ipcMain.on('close-now', () => { closing = true; win?.close() })
 ipcMain.handle('confirm', (_e, msg: string, detail: string) =>

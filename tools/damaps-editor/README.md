@@ -19,6 +19,7 @@ rooms, using the Clip Studio brushes in `brushes/`:
   them one building**). Joined rooms with the same building name share one roof
   shaped to all of them, with its ridge running room to room.
 - **🖼 Picture** (P) shows it under the rooms as you work.
+- **View → Light background** gives the editor a light look, for anyone who plays Lichborne in a light theme. The picture is then shown brightened, the way Lichborne brightens it (`LIGHT_PICTURE_FILTER` in `damapFormat.ts`, shared by both), but **Make picture** always saves the normal version.
 - **Make picture** (in the map's panel) saves a WebP per floor in an `art`
   folder beside your maps (the repository's `art/` when the map is in `maps/`)
   and records it in the map. The panel says when a picture is older than the

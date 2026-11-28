@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('api', {
   setDirty: (d: boolean) => ipcRenderer.send('dirty', d),
   setTitle: (t: string) => ipcRenderer.send('title', t),
   closeNow: () => ipcRenderer.send('close-now'),
+  setLight: (on: boolean) => ipcRenderer.send('light', on),
   onMenu: (fn: (action: string) => void) => ipcRenderer.on('menu', (_e, a: string) => fn(a)),
   getLatest: () => ipcRenderer.send('get-latest'),
   onStatus: (fn: (text: string) => void) => ipcRenderer.on('status', (_e, t: string) => fn(t)),

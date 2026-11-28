@@ -26,6 +26,7 @@ import {
 import type { DaWorldArea, DaWorldFile } from './worldFile'
 import { buildWorldSteps, type BuildResult } from './build/buildWorld'
 import { runSliced } from '../../../timeSlice'
+import { LIGHT_PICTURE_FILTER } from './build/damapFormat'
 
 export * from './worldFile'
 
@@ -147,11 +148,9 @@ export function loadDaPicture(file: string): Promise<string | null> {
   }
   return p
 }
-/** How a painted picture is drawn on a light map. The editor paints with dark
- *  brushes, made for a dark map; on a light one they're brightened and their
- *  own colours strengthened, so roads, dirt paths, bridges, rivers and roofs
- *  stay apart on white (Kaesken's pick, "H2"). */
-export const LIGHT_PICTURE_FILTER = 'brightness(3) saturate(3) contrast(0.85) opacity(0.85)'
+// How a painted picture is drawn on a light map: LIGHT_PICTURE_FILTER, kept in
+// damapFormat.ts so the DaMaps Editor's light background uses the same recipe.
+export { LIGHT_PICTURE_FILTER }
 const lightUrls = new Map<string, Promise<string | null>>()
 /** The picture made for a light map: drawn once through LIGHT_PICTURE_FILTER
  *  on a canvas and kept, never filtered live (a filter on an <image> this big

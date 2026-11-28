@@ -319,3 +319,11 @@ export function directionBetween(ax: number, ay: number, bx: number, by: number)
   const dirs = ['east', 'northeast', 'north', 'northwest', 'west', 'southwest', 'south', 'southeast']
   return dirs[((Math.round(ang / 45) % 8) + 8) % 8]
 }
+
+/** How a painted picture is drawn on a light background. The editor paints
+ *  with dark brushes, made for a dark map; on a light one the picture is
+ *  brightened and its own colours strengthened, so roads, dirt paths, bridges,
+ *  rivers and roofs stay apart on white (Kaesken's pick, "H2"). Lichborne and
+ *  the DaMaps Editor's light background both use this, and only for showing:
+ *  the saved picture is never changed. */
+export const LIGHT_PICTURE_FILTER = 'brightness(3) saturate(3) contrast(0.85) opacity(0.85)'
