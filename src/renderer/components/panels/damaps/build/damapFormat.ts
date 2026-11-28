@@ -61,7 +61,7 @@ export interface DaMapRoom {
   linksTo?:     string
   /** Lich room number, when the automatic match gets it wrong or can't find one */
   lich?:        number
-  /** part of a building in the map's picture: joined rooms with the same name share one roof */
+  /** has a roof in the map's picture (any value): linked roofed rooms share one roof */
   building?:    string
   /** its roof stands above the building it's joined to (an upper storey):
    *  drawn as its own roof on top, while the rooms stay linked */

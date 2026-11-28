@@ -295,7 +295,7 @@ const artStem = () => (map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*
 async function makePictures() {
   if (!brushes) { alert("The picture brushes haven't loaded."); return }
   const zs = floors().filter(z => floorHasArt(map, z))
-  if (!zs.length) { alert('Nothing to draw yet: give some links a surface (Road, Dirt path…) or mark rooms as a building.'); return }
+  if (!zs.length) { alert('Nothing to draw yet: give some links a surface (Road, Dirt path…) or give rooms a roof.'); return }
   if (!filePath || dirty) {
     if (!filePath) alert('Save the map first, so the pictures know where to go.')
     if (!(await save(false)) || !filePath) return
@@ -380,7 +380,8 @@ function numBox(value: number | undefined, set: (v: number | undefined) => void,
 
 // ── Picture helpers (surfaces and buildings) ────────────────────────────────
 
-/** The building name a room's title suggests: the part before the comma ("Bank, Lobby" → "Bank"). */
+/** What a roofed room stores in `building`. Roofs no longer go by name
+ *  (linked roofed rooms share one), so this is just the title's first part. */
 const buildingNameFor = (title: string) => title.split(',')[0].trim() || 'Building'
 /** The surface on the path between two rooms (either way's exit), '' for none. */
 function surfaceBetween(a: DaMapRoom, b: DaMapRoom): string {
@@ -434,7 +435,7 @@ function renderMapProps() {
   props.append(h('h2', {}, 'Picture'))
   const zs = [...new Set([...floors(), ...(map.art ?? []).map(a => a.z)])].sort((a, b) => b - a)
   const shown = zs.filter(z => pictureState(z) !== 'none' || floorHasArt(map, z))
-  if (!shown.length) props.append(h('p', { class: 'hint' }, 'No roads or buildings yet. Give links a surface (the “as” list in the toolbar, or select rooms) and mark rooms as buildings, then make the picture here.'))
+  if (!shown.length) props.append(h('p', { class: 'hint' }, 'No roads or buildings yet. Give links a surface (the “as” list in the toolbar, or select rooms) and give rooms a roof, then make the picture here.'))
   for (const z of shown) {
     const st = pictureState(z), name = zs.length > 1 ? `${floorName(z)}: ` : ''
     const text = st === 'painted' ? `✓ ${name}has a picture painted outside the editor (${map.art!.find(a => a.z === z)!.file})`
@@ -525,17 +526,16 @@ function renderManyProps(rooms: DaMapRoom[]) {
     sel.onchange = () => { if (sel.value !== '*') change(() => pairs.forEach(([a, b]) => setSurfaceBetween(a, b, sel.value))) }
     props.append(field('Path between them', sel, `What the ${pairs.length} path${pairs.length === 1 ? '' : 's'} between these rooms are drawn as`))
   } else props.append(h('p', { class: 'hint' }, 'These rooms have no paths between them. Link them first to give the paths a surface.'))
-  const names = new Set(rooms.map(r => r.building ?? ''))
-  const bname = rooms.find(r => r.building)?.building ?? buildingNameFor(rooms[0].title)
-  const one = h('button', {}, 'Make them one building')
-  one.title = `Mark all ${rooms.length} as “${bname}”: joined rooms with the same building name share one roof`
-  one.onclick = () => change(() => rooms.forEach(r => { r.building = bname }))
-  const none = h('button', {}, 'Not a building')
-  ;(none as HTMLButtonElement).disabled = names.size === 1 && names.has('')
-  none.onclick = () => change(() => rooms.forEach(r => { delete r.building }))
+  const one = h('button', {}, 'Give them a roof')
+  one.title = 'Put a roof on all of them: linked rooms with a roof share one roof'
+  ;(one as HTMLButtonElement).disabled = rooms.every(r => r.building)
+  one.onclick = () => change(() => rooms.forEach(r => { if (!r.building) r.building = buildingNameFor(r.title) }))
+  const none = h('button', {}, 'No roof')
+  ;(none as HTMLButtonElement).disabled = !rooms.some(r => r.building)
+  none.onclick = () => change(() => rooms.forEach(r => { delete r.building; delete r.raised }))
   const allUp = rooms.every(r => r.raised)
   const raise = h('button', {}, allUp ? 'Lower their roof' : 'Raise their roof')
-  raise.title = allUp ? 'Back under the same roof as the building they join' : 'An upper storey: their own roof, drawn standing on top of the building they join, still linked'
+  raise.title = allUp ? 'Back under the same roof as the rooms they join' : 'An upper storey: their own roof, drawn standing on top of the roof they join, still linked'
   ;(raise as HTMLButtonElement).disabled = !rooms.some(r => r.building)
   raise.onclick = () => change(() => rooms.forEach(r => { if (allUp || !r.building) delete r.raised; else r.raised = true }))
   props.append(h('div', { class: 'row' }, one, none, raise))
@@ -571,14 +571,13 @@ function renderRoomProps(r: DaMapRoom) {
   props.append(h('h2', {}, 'Picture'))
   const bchk = h('input', { type: 'checkbox' }) as HTMLInputElement
   bchk.checked = !!r.building
-  bchk.onchange = () => change(() => { if (bchk.checked) r.building = buildingNameFor(r.title); else delete r.building })
-  props.append(h('label', { class: 'check', title: 'Put a roof on this room. Joined rooms with the same building name share one roof.' }, bchk, ' Building (gets a roof)'))
+  bchk.onchange = () => change(() => { if (bchk.checked) r.building = buildingNameFor(r.title); else { delete r.building; delete r.raised } })
+  props.append(h('label', { class: 'check', title: 'Put a roof on this room. Linked rooms with a roof share one roof.' }, bchk, ' Roof'))
   if (r.building) {
-    props.append(field('Building name', textBox(r.building, v => { if (v.trim()) r.building = v; }), 'Joined rooms with the same name share one roof. Give a room next door a different name to give it its own roof.'))
     const up = h('input', { type: 'checkbox' }) as HTMLInputElement
     up.checked = !!r.raised
     up.onchange = () => change(() => { if (up.checked) r.raised = true; else delete r.raised })
-    props.append(h('label', { class: 'check', title: 'For an upper storey: this room gets its own roof, drawn standing on top of the building it joins, and stays linked to it.' }, up, ' Raised roof (upper storey)'))
+    props.append(h('label', { class: 'check', title: 'For an upper storey: this room gets its own roof, drawn standing on top of the roof it joins, and stays linked to it.' }, up, ' Raised roof (upper storey)'))
   }
   const ns = neighbours(r)
   for (const o of ns) {

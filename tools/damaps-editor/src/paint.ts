@@ -2,9 +2,10 @@
 //
 // Links with a surface (Road, Dirt path, Bridge, River) become smooth strips
 // drawn with Kaesken's Clip Studio brushes (brushes/, 32 px per map unit, the
-// strip running along the image's long side). Rooms marked as a building get
-// ONE roof per building: joined rooms with the same building name are joined
-// into one shape and roofed together, with the ridge following the rooms.
+// strip running along the image's long side). Rooms with a roof (`building`)
+// that are linked share ONE roof: joined into one shape and roofed together,
+// with the ridge following the rooms. Raised rooms (an upper storey) get
+// their own roof, drawn on top.
 //
 // Drawn with the 2D canvas, so the editor's live preview and the exported
 // picture are the same pixels at different sizes. Nothing here knows about the
@@ -282,18 +283,18 @@ function stoneBridge(p: Paint, b: Brushes, r1: DaMapRoom, r2: DaMapRoom) {
 
 // ── Buildings ───────────────────────────────────────────────────────────────
 
-/** Joined rooms with the same building name (and the same raised or not),
- *  each set one building. Raised roofs come last, so they're drawn on top. */
+/** Linked roofed rooms (raised with raised, not with not), each set one
+ *  roof. The building name isn't used. Raised roofs come last, so they're
+ *  drawn on top. */
 export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): DaMapRoom[][] {
   const parent = new Map<number, number>()
   const find = (x: number): number => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x)!)!); x = parent.get(x)! } return x }
-  const name = (r: DaMapRoom) => r.building!.trim().toLowerCase()
   for (const r of rooms) if (r.building) parent.set(r.id, r.id)
   for (const r of rooms) {
     if (!r.building) continue
     for (const e of r.exits) {
       const o = byId.get(e.to)
-      if (o?.building && name(o) === name(r) && !!o.raised === !!r.raised) parent.set(find(r.id), find(o.id))
+      if (o?.building && !!o.raised === !!r.raised) parent.set(find(r.id), find(o.id))
     }
   }
   const groups = new Map<number, DaMapRoom[]>()

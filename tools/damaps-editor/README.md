@@ -15,11 +15,11 @@ rooms, using the Clip Studio brushes in `brushes/`:
   afterwards: select rooms and choose **Path between them**, or pick it next to
   each neighbour in a room's panel. Linked rooms with the same surface become
   one smooth curve; where roads meet, the straightest pair carries on through.
-- **Buildings.** Tick **Building** on a room (or select several and click **Make
-  them one building**). Joined rooms with the same building name share one roof
-  shaped to all of them, with its ridge running room to room. Tick **Raised
-  roof** for an upper storey: those rooms get their own roof, drawn standing on
-  top of the building they join, and stay linked to it.
+- **Roofs.** Tick **Roof** on a room (or select several and click **Give them a
+  roof**). Linked rooms with a roof share one roof shaped to all of them, with
+  its ridge running room to room. Tick **Raised roof** for an upper storey:
+  those rooms get their own roof, drawn standing on top of the roof they join,
+  and stay linked to it. To keep two linked roofs apart otherwise, unlink them.
 - **🖼 Picture** (P) shows it under the rooms as you work.
 - **View → Light background** gives the editor a light look, for anyone who plays Lichborne in a light theme. The picture is then shown brightened, the way Lichborne brightens it (`LIGHT_PICTURE_FILTER` in `damapFormat.ts`, shared by both), but **Make picture** always saves the normal version.
 - **Make picture** (in the map's panel) saves a WebP per floor in an `art`
