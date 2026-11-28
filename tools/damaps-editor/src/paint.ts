@@ -109,7 +109,7 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     const chains = chainsOf(mine, byId).sort((x, y) => chainLength(x, byId) - chainLength(y, byId))
     for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge')
   }
-  for (const bld of buildingsOf(rooms, byId)) roof(p, b, bld)
+  for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
   g.restore()
 }
 
@@ -304,6 +304,24 @@ export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): D
     groups.get(k)!.push(r)
   }
   return [...groups.values()].sort((a, b) => Number(!!a[0].raised) - Number(!!b[0].raised))
+}
+
+/**
+ * A lower roof carries on under the raised roofs it's linked to, so a raised
+ * roof stands ON it instead of beside it with a gap. Each raised set linked to
+ * any room of `bld` is added to the lower roof's shape; the raised roof is
+ * drawn afterwards, on top, and hides it. Raised sets are returned unchanged.
+ */
+function withRaisedAbove(bld: DaMapRoom[], rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): DaMapRoom[] {
+  if (bld[0].raised) return bld
+  const out = new Set(bld)
+  const raisedSets = buildingsOf(rooms, byId).filter(g => g[0].raised)
+  for (const g of raisedSets) {
+    const ids = new Set(g.map(r => r.id))
+    const touches = bld.some(r => r.exits.some(e => ids.has(e.to))) || g.some(r => r.exits.some(e => out.has(byId.get(e.to)!)))
+    if (touches) for (const r of g) out.add(r)
+  }
+  return [...out]
 }
 
 /** Half a room's footprint under a roof, in map units (a room is 8 across, rooms usually 20 apart). */
