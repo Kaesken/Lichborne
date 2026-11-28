@@ -120,7 +120,11 @@ async function getLatestMaps() {
     saveRecord(record)   // remembers maps already up to date
     const names = (xs: { name: string }[]) => xs.map(x => '  • ' + x.name).slice(0, 15).join('\n') + (xs.length > 15 ? `\n  …and ${xs.length - 15} more` : '')
     if (!plan.added.length && !plan.updated.length && !plan.changedByYou.length) {
-      dialog.showMessageBox(win, { type: 'info', message: 'Your maps are up to date.', detail: `All ${plan.same} official maps match the ones in ${folder}.` })
+      // nothing to download, but an official map may have a new file name
+      const { renamed } = applyUpdate(folder, plan, texts, record, false)
+      if (renamed.length) win.webContents.send('maps-updated', { written: [], renamed })
+      const ren = renamed.length ? `\n\nRenamed to their official names: ${renamed.map(([a, b]) => `${path.basename(a)} → ${path.basename(b)}`).join(', ')}` : ''
+      dialog.showMessageBox(win, { type: 'info', message: 'Your maps are up to date.', detail: `All ${plan.same} official maps match the ones in ${folder}.${ren}` })
       return
     }
     const parts: string[] = []
@@ -134,10 +138,11 @@ async function getLatestMaps() {
       type: 'question', message: 'Get latest maps', detail: parts.join('\n\n'), buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true,
     })).response
     if (choice === buttons.length - 1) return
-    const written = applyUpdate(folder, plan, texts, record, choice === 1 && plan.changedByYou.length > 0)
+    const { written, renamed } = applyUpdate(folder, plan, texts, record, choice === 1 && plan.changedByYou.length > 0)
     saveRecord(record)
-    win.webContents.send('maps-updated', written)
-    dialog.showMessageBox(win, { type: 'info', message: `${written.length} map${written.length === 1 ? '' : 's'} updated.`, detail: `In ${folder}` })
+    win.webContents.send('maps-updated', { written, renamed })
+    const ren = renamed.length ? `\n\nRenamed to their official names: ${renamed.map(([a, b]) => `${path.basename(a)} → ${path.basename(b)}`).join(', ')}` : ''
+    dialog.showMessageBox(win, { type: 'info', message: `${written.length} map${written.length === 1 ? '' : 's'} updated.`, detail: `In ${folder}${ren}` })
   } catch (e) {
     dialog.showMessageBox(win, { type: 'error', message: 'Couldn\'t get the latest maps', detail: `${(e as Error).message}\n\nCheck your internet connection and try again.` })
   } finally {

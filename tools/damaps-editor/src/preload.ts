@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   onMenu: (fn: (action: string) => void) => ipcRenderer.on('menu', (_e, a: string) => fn(a)),
   getLatest: () => ipcRenderer.send('get-latest'),
   onStatus: (fn: (text: string) => void) => ipcRenderer.on('status', (_e, t: string) => fn(t)),
-  onMapsUpdated: (fn: (paths: string[]) => void) => ipcRenderer.on('maps-updated', (_e, p: string[]) => fn(p)),
+  onMapsUpdated: (fn: (u: { written: string[]; renamed: [string, string][] }) => void) => ipcRenderer.on('maps-updated', (_e, u) => fn(u)),
   reopen: (path: string) => ipcRenderer.invoke('reopen', path),
   mapIndex: () => ipcRenderer.invoke('map-index'),
   saveArt: (mapPath: string, file: string, png: ArrayBuffer) => ipcRenderer.invoke('save-art', { mapPath, file, png }),

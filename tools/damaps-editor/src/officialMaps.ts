@@ -11,7 +11,9 @@
 //   - unchanged since the last download (or no record yet and it matches an
 //     older official copy we can't know about) → updated in place
 //   - changed by you                   → only replaced if you say so
-// A file is replaced by writing beside it then renaming, keeping its name.
+// A file is replaced by writing beside it then renaming. An official map that
+// was renamed on GitHub renames your copy too, unless you changed that map, or
+// another file already has the new name.
 //
 // No Electron imports, so a plain Node harness can drive it with any fetch.
 
@@ -40,6 +42,8 @@ export interface Plan {
   /** maps you changed that also have a newer official version */
   changedByYou: PlanItem[]
   same: number
+  /** maps already up to date whose official file name changed: [your file, official name] */
+  renamed: [Local & { name: string }, string][]
 }
 export type Record_ = Record<string, string>   // link name (lower case) → official sha last downloaded
 
@@ -77,14 +81,19 @@ export async function planUpdate(folder: string, record: Record_, fetchFn: Fetch
   const remote = listed.filter(e => typeof e.name === 'string' && e.name.toLowerCase().endsWith('.damap') && !/[\\/]/.test(e.name))
     .map(e => ({ ...e, download_url: `${raw}/${encodeURIComponent(e.name)}` }))
   const local = readLocal(folder)
-  const plan: Plan = { added: [], updated: [], changedByYou: [], same: 0 }
+  const plan: Plan = { added: [], updated: [], changedByYou: [], same: 0, renamed: [] }
   const texts = new Map<string, string>()
   // The link name is inside the file, so a remote map has to be read to place
   // it, unless a local copy already has exactly its content.
   const localBySha = new Map([...local.entries()].map(([k, v]) => [v.sha, k]))
   for (const e of remote) {
     const sameKey = localBySha.get(e.sha)
-    if (sameKey) { plan.same++; record[sameKey] = e.sha; continue }
+    if (sameKey) {
+      plan.same++; record[sameKey] = e.sha
+      const mine = local.get(sameKey)!
+      if (path.basename(mine.path) !== e.name) plan.renamed.push([mine, e.name])
+      continue
+    }
     const r = await fetchFn(e.download_url, { headers: { 'User-Agent': 'DaMaps-Editor' } })
     if (!r.ok) return { error: `Couldn't download ${e.name} (GitHub answered ${r.status}).` }
     const text = await r.text()
@@ -101,17 +110,36 @@ export async function planUpdate(folder: string, record: Record_, fetchFn: Fetch
   return { plan, texts }
 }
 
-/** Write the update. `replaceMine` also replaces the maps you changed. Returns the files written. */
-export function applyUpdate(folder: string, plan: Plan, texts: Map<string, string>, record: Record_, replaceMine: boolean): string[] {
+/** Rename `from` to the official `name` in the same folder, unless another file
+ *  already has that name. Returns the new path, or null when it stayed put. */
+function follow(from: string, name: string): string | null {
+  const to = path.join(path.dirname(from), name)
+  if (to === from) return null
+  const caseOnly = to.toLowerCase() === from.toLowerCase()
+  if (!caseOnly && fs.existsSync(to)) return null
+  fs.renameSync(from, to)
+  return to
+}
+
+/** Write the update. `replaceMine` also replaces the maps you changed. Returns
+ *  the files written, and the files renamed to their official name ([from, to]). */
+export function applyUpdate(folder: string, plan: Plan, texts: Map<string, string>, record: Record_, replaceMine: boolean):
+  { written: string[]; renamed: [string, string][] } {
   fs.mkdirSync(folder, { recursive: true })
-  const written: string[] = []
+  const written: string[] = [], renamed: [string, string][] = []
   const write = (item: PlanItem, target: string) => {
     const text = texts.get(item.link.toLowerCase())!
     const tmp = target + '.tmp'
     fs.writeFileSync(tmp, text, 'utf8')
     fs.renameSync(tmp, target)
     record[item.link.toLowerCase()] = item.remoteSha
-    written.push(target)
+    const to = follow(target, item.remoteName)
+    if (to) renamed.push([target, to])
+    written.push(to ?? target)
+  }
+  for (const [mine, name] of plan.renamed) {
+    const to = follow(mine.path, name)
+    if (to) renamed.push([mine.path, to])
   }
   for (const item of plan.added) {
     let target = path.join(folder, item.remoteName)
@@ -120,5 +148,5 @@ export function applyUpdate(folder: string, plan: Plan, texts: Map<string, strin
   }
   for (const item of plan.updated) write(item, item.local!.path)
   if (replaceMine) for (const item of plan.changedByYou) write(item, item.local!.path)
-  return written
+  return { written, renamed }
 }

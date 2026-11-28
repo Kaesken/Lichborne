@@ -32,7 +32,7 @@ interface Api {
   onMenu(fn: (action: string) => void): void
   getLatest(): void
   onStatus(fn: (text: string) => void): void
-  onMapsUpdated(fn: (paths: string[]) => void): void
+  onMapsUpdated(fn: (u: { written: string[]; renamed: [string, string][] }) => void): void
   reopen(path: string): Promise<string | null>
   mapIndex(): Promise<MapEntry[]>
   saveArt(mapPath: string, file: string, png: ArrayBuffer): Promise<string>
@@ -918,7 +918,10 @@ $('#latest').onclick = () => api.getLatest()
 api.onStatus(t => { if (t) status.textContent = t; else updateStatus() })
 // The open map was among those just updated from GitHub: reload it, unless
 // there are unsaved changes (then say so and leave them alone).
-api.onMapsUpdated(async paths => {
+api.onMapsUpdated(async ({ written: paths, renamed }) => {
+  // the open map was renamed to its official name: follow it, so saving doesn't recreate the old file
+  const ren = filePath ? renamed.find(([a]) => a.toLowerCase() === filePath!.toLowerCase()) : undefined
+  if (ren) { filePath = ren[1]; updateStatus() }
   await refreshMapIndex(); renderProps()
   if (!filePath || !paths.some(p => p.toLowerCase() === filePath!.toLowerCase())) return
   if (dirty) { alert('The map you have open was just updated from GitHub. Your unsaved changes are still here; saving will replace the update with your version.'); return }
