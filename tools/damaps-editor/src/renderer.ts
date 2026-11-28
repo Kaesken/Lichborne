@@ -802,10 +802,23 @@ function setTool(t: Tool) {
   svg.className.baseVal = `tool-${t}`
 }
 const typing = (t: EventTarget | null) => !!(t as Element | null)?.closest?.('input, textarea, select')
+/** A text box with something in it (Delete would edit that text). */
+function hasTextToDelete(t: EventTarget | null): boolean {
+  const el = t as HTMLInputElement | HTMLTextAreaElement | null
+  if (!el || !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) return false
+  if (el instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'color', 'range'].includes(el.type)) return false
+  return el.value !== ''
+}
 
 window.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
   if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(e.shiftKey); return }
+  // Delete still deletes the selection from a box with nothing in it to
+  // delete: an empty text box (a new room's Title has the cursor), a list or
+  // a tick-box. Backspace only ever edits text.
+  if (e.key === 'Delete' && !hasTextToDelete(e.target) && (selRooms.size || selLabel != null)) {
+    e.preventDefault(); (e.target as HTMLElement | null)?.blur?.(); deleteSelection(); return
+  }
   if (typing(e.target)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return }
   if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
   if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
