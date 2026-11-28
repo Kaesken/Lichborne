@@ -63,6 +63,9 @@ export interface DaMapRoom {
   lich?:        number
   /** part of a building in the map's picture: joined rooms with the same name share one roof */
   building?:    string
+  /** its roof stands above the building it's joined to (an upper storey):
+   *  drawn as its own roof on top, while the rooms stay linked */
+  raised?:      boolean
   exits:        DaMapExit[]
 }
 
@@ -153,6 +156,7 @@ export function parseDamap(text: string): DaMapFile {
       if (str(r.linksTo).trim()) room.linksTo = str(r.linksTo).trim()
       if (num(r.lich) > 0) room.lich = Math.trunc(num(r.lich))
       if (str(r.building).trim()) room.building = str(r.building).trim()
+      if (room.building && r.raised === true) room.raised = true
       return room
     }),
     labels: labels.map((l0): DaMapLabel => {
@@ -192,7 +196,7 @@ export function artStamp(m: DaMapFile, z: number): string {
   for (const r of m.rooms) {
     if (r.z !== z) continue
     const surf = r.exits.filter(e => e.surface && e.to).map(e => `${e.to}:${e.surface}`).sort().join(',')
-    parts.push(`${r.id}@${r.x},${r.y}${r.building ? `#${r.building}` : ''}${surf ? `[${surf}]` : ''}`)
+    parts.push(`${r.id}@${r.x},${r.y}${r.building ? `#${r.building}${r.raised ? '^' : ''}` : ''}${surf ? `[${surf}]` : ''}`)
   }
   parts.sort()
   // FNV-1a, 32-bit, twice with different seeds: short, and stable everywhere
@@ -245,6 +249,7 @@ export function stringifyDamap(m: DaMapFile): string {
       if (r.linksTo) o.linksTo = r.linksTo
       if (r.lich) o.lich = r.lich
       if (r.building) o.building = r.building
+      if (r.building && r.raised) o.raised = true
       return o
     }),
     labels: m.labels,

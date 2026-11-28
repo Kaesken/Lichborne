@@ -533,14 +533,23 @@ function renderManyProps(rooms: DaMapRoom[]) {
   const none = h('button', {}, 'Not a building')
   ;(none as HTMLButtonElement).disabled = names.size === 1 && names.has('')
   none.onclick = () => change(() => rooms.forEach(r => { delete r.building }))
-  props.append(h('div', { class: 'row' }, one, none))
+  const allUp = rooms.every(r => r.raised)
+  const raise = h('button', {}, allUp ? 'Lower their roof' : 'Raise their roof')
+  raise.title = allUp ? 'Back under the same roof as the building they join' : 'An upper storey: their own roof, drawn standing on top of the building they join, still linked'
+  ;(raise as HTMLButtonElement).disabled = !rooms.some(r => r.building)
+  raise.onclick = () => change(() => rooms.forEach(r => { if (allUp || !r.building) delete r.raised; else r.raised = true }))
+  props.append(h('div', { class: 'row' }, one, none, raise))
   props.append(h('h2', {}, 'Edit'))
   const link = h('button', {}, 'Link them in a row')
   link.title = 'Add exits both ways between each room and the next, in the order you selected them'
   link.onclick = () => change(() => { for (let i = 1; i < rooms.length; i++) addLink(rooms[i - 1], rooms[i], false) })
   const del = h('button', { class: 'danger' }, `Delete ${rooms.length} rooms`)
   del.onclick = () => deleteSelection()
-  props.append(h('div', { class: 'row' }, link, del))
+  const unlink = h('button', {}, 'Unlink them')
+  unlink.title = 'Remove every exit between these rooms, both ways'
+  ;(unlink as HTMLButtonElement).disabled = !pairs.length
+  unlink.onclick = () => change(() => rooms.forEach(r => { r.exits = r.exits.filter(e => !ids.has(e.to) || e.to === r.id) }))
+  props.append(h('div', { class: 'row' }, link, unlink, del))
 }
 
 function renderRoomProps(r: DaMapRoom) {
@@ -564,7 +573,13 @@ function renderRoomProps(r: DaMapRoom) {
   bchk.checked = !!r.building
   bchk.onchange = () => change(() => { if (bchk.checked) r.building = buildingNameFor(r.title); else delete r.building })
   props.append(h('label', { class: 'check', title: 'Put a roof on this room. Joined rooms with the same building name share one roof.' }, bchk, ' Building (gets a roof)'))
-  if (r.building) props.append(field('Building name', textBox(r.building, v => { if (v.trim()) r.building = v; }), 'Joined rooms with the same name share one roof. Give a room next door a different name to give it its own roof.'))
+  if (r.building) {
+    props.append(field('Building name', textBox(r.building, v => { if (v.trim()) r.building = v; }), 'Joined rooms with the same name share one roof. Give a room next door a different name to give it its own roof.'))
+    const up = h('input', { type: 'checkbox' }) as HTMLInputElement
+    up.checked = !!r.raised
+    up.onchange = () => change(() => { if (up.checked) r.raised = true; else delete r.raised })
+    props.append(h('label', { class: 'check', title: 'For an upper storey: this room gets its own roof, drawn standing on top of the building it joins, and stays linked to it.' }, up, ' Raised roof (upper storey)'))
+  }
   const ns = neighbours(r)
   for (const o of ns) {
     const sel = surfaceSelect(surfaceBetween(r, o))
@@ -776,7 +791,10 @@ window.addEventListener('mouseup', e => {
     const target = hitRoom(document.elementFromPoint(e.clientX, e.clientY))
     if (target != null && target !== d.from) {
       const a = byId.get(d.from)!, b = byId.get(target)!
-      change(() => addLink(a, b, e.shiftKey), { props: false })
+      if (e.ctrlKey || e.metaKey) {
+        // Ctrl-drag unlinks: removes the exits between the two, both ways
+        change(() => { a.exits = a.exits.filter(x => x.to !== b.id); b.exits = b.exits.filter(x => x.to !== a.id) }, { props: false })
+      } else change(() => addLink(a, b, e.shiftKey), { props: false })
       select([target])
     }
   }

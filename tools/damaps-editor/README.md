@@ -17,7 +17,9 @@ rooms, using the Clip Studio brushes in `brushes/`:
   one smooth curve; where roads meet, the straightest pair carries on through.
 - **Buildings.** Tick **Building** on a room (or select several and click **Make
   them one building**). Joined rooms with the same building name share one roof
-  shaped to all of them, with its ridge running room to room.
+  shaped to all of them, with its ridge running room to room. Tick **Raised
+  roof** for an upper storey: those rooms get their own roof, drawn standing on
+  top of the building they join, and stay linked to it.
 - **🖼 Picture** (P) shows it under the rooms as you work.
 - **View → Light background** gives the editor a light look, for anyone who plays Lichborne in a light theme. The picture is then shown brightened, the way Lichborne brightens it (`LIGHT_PICTURE_FILTER` in `damapFormat.ts`, shared by both), but **Make picture** always saves the normal version.
 - **Make picture** (in the map's panel) saves a WebP per floor in an `art`
@@ -37,7 +39,7 @@ rooms, using the Clip Studio brushes in `brushes/`:
    - **Select (V)**: click a room to edit it on the right; drag to move; drag on empty space to select several.
    - **Room (R)**: click to place a room. Shift-click places one and links it to the selected room.
      Clicking the selected room again deselects it (dragging it still moves it).
-   - **Link (L)**: drag from one room to another for exits both ways (hold Shift for one way).
+   - **Link (L)**: drag from one room to another for exits both ways (hold Shift for one way, Ctrl to unlink). Or select rooms and click **Unlink them**.
    - **Label (T)**: click to place a place name.
 4. Give every room its title and description exactly as the game shows them.
    That's how Da'Maps finds where you are.

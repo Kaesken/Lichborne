@@ -282,7 +282,8 @@ function stoneBridge(p: Paint, b: Brushes, r1: DaMapRoom, r2: DaMapRoom) {
 
 // ── Buildings ───────────────────────────────────────────────────────────────
 
-/** Joined rooms with the same building name, each set one building. */
+/** Joined rooms with the same building name (and the same raised or not),
+ *  each set one building. Raised roofs come last, so they're drawn on top. */
 export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): DaMapRoom[][] {
   const parent = new Map<number, number>()
   const find = (x: number): number => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x)!)!); x = parent.get(x)! } return x }
@@ -292,7 +293,7 @@ export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): D
     if (!r.building) continue
     for (const e of r.exits) {
       const o = byId.get(e.to)
-      if (o?.building && name(o) === name(r)) parent.set(find(r.id), find(o.id))
+      if (o?.building && name(o) === name(r) && !!o.raised === !!r.raised) parent.set(find(r.id), find(o.id))
     }
   }
   const groups = new Map<number, DaMapRoom[]>()
@@ -301,7 +302,7 @@ export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): D
     if (!groups.has(k)) groups.set(k, [])
     groups.get(k)!.push(r)
   }
-  return [...groups.values()]
+  return [...groups.values()].sort((a, b) => Number(!!a[0].raised) - Number(!!b[0].raised))
 }
 
 /** Half a room's footprint under a roof, in map units (a room is 8 across, rooms usually 20 apart). */
@@ -352,7 +353,9 @@ function roof(p: Paint, b: Brushes, rooms: DaMapRoom[]) {
   g.save()
   // the edge, casting a soft shadow down-right
   g.save()
-  g.shadowColor = 'rgba(0,0,0,0.58)'; g.shadowBlur = 1.5 * p.s; g.shadowOffsetX = 1.2 * p.s; g.shadowOffsetY = 1.8 * p.s
+  // a raised roof stands higher, so its shadow falls further
+  const up = rooms[0].raised ? 1.8 : 1
+  g.shadowColor = 'rgba(0,0,0,0.58)'; g.shadowBlur = 1.5 * up * p.s; g.shadowOffsetX = 1.2 * up * p.s; g.shadowOffsetY = 1.8 * up * p.s
   g.fillStyle = ROOF_EDGE; g.fill(outer, 'nonzero')
   g.restore()
   const tiles = g.createPattern(b.roofTiles, 'repeat')
