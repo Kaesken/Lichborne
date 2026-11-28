@@ -147,8 +147,40 @@ export function loadDaPicture(file: string): Promise<string | null> {
   }
   return p
 }
+/** How a painted picture is drawn on a light map. The editor paints with dark
+ *  brushes, made for a dark map; on a light one they're brightened and their
+ *  own colours strengthened, so roads, dirt paths, bridges, rivers and roofs
+ *  stay apart on white (Kaesken's pick, "H2"). */
+export const LIGHT_PICTURE_FILTER = 'brightness(3) saturate(3) contrast(0.85) opacity(0.85)'
+const lightUrls = new Map<string, Promise<string | null>>()
+/** The picture made for a light map: drawn once through LIGHT_PICTURE_FILTER
+ *  on a canvas and kept, never filtered live (a filter on an <image> this big
+ *  would be redone on every pan and zoom). Falls back to the picture as it is. */
+export function loadDaPictureLight(file: string): Promise<string | null> {
+  let p = lightUrls.get(file)
+  if (!p) {
+    p = loadDaPicture(file).then(async url => {
+      if (!url) return null
+      try {
+        const img = new Image(); img.src = url; await img.decode()
+        const c = document.createElement('canvas')
+        c.width = img.naturalWidth; c.height = img.naturalHeight
+        const ctx = c.getContext('2d')
+        if (!ctx) return url
+        ctx.filter = LIGHT_PICTURE_FILTER
+        ctx.drawImage(img, 0, 0)
+        const blob = await new Promise<Blob | null>(ok => c.toBlob(ok, 'image/webp', 0.9))
+        return blob ? URL.createObjectURL(blob) : url
+      } catch { return url }
+    })
+    lightUrls.set(file, p)
+  }
+  return p
+}
 /** Forget the pictures (the maps were updated, so a picture may have changed). */
 export function forgetDaPictures() {
-  for (const p of artUrls.values()) p.then(u => { if (u) URL.revokeObjectURL(u) })
-  artUrls.clear()
+  for (const m of [artUrls, lightUrls]) {
+    for (const p of m.values()) p.then(u => { if (u) URL.revokeObjectURL(u) })
+    m.clear()
+  }
 }

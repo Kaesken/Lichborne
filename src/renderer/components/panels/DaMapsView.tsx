@@ -18,11 +18,12 @@ import { useState, useRef, useEffect, useMemo, useCallback, type CSSProperties }
 import type { LichRoom } from './mapTypes'
 import type { DaMapsStatus, DaMapsProgress } from '../../../shared/types'
 import { COLOR_LEGEND } from './mapTypes'
-import { loadDaWorld, loadDaPicture, forgetDaPictures, hydrateArea, DA_ROOM_SIZE, type DaWorld } from './damaps/damapsWorld'
+import { loadDaWorld, loadDaPicture, loadDaPictureLight, forgetDaPictures, hydrateArea, DA_ROOM_SIZE, type DaWorld } from './damaps/damapsWorld'
 import { lichTitle, normalizeMatchKey } from './mapTypes'
 import { planDaRoute, locateUnmapped, legEnd, isUnmapped, type DaLeg } from './damaps/daMapsWalk'
 import { useGenieWalk } from '../../GenieWalkContext'
 import { showToast } from '../../toasts'
+import { useThemeIsLight } from '../../hooks/useThemeIsLight'
 import {
   DA_MAPS_NAME, DA_ARC_COLOR, DA_CATEGORIES, DA_OBS_EVENT,
   LABEL_FONT, CHAR_W, loadObservations, PROVINCE_ORDER,
@@ -473,14 +474,17 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
     return !v
   })
   const art = pictures && mode === 'local' ? area?.art : undefined
-  const [artUrl, setArtUrl] = useState<{ file: string; url: string } | null>(null)
+  // On a light theme the picture is brightened (loadDaPictureLight), made once
+  // per picture; until it's ready the map shows no picture rather than a dark one.
+  const lightMap = useThemeIsLight('--map-bg')
+  const [artUrl, setArtUrl] = useState<{ file: string; light: boolean; url: string } | null>(null)
   useEffect(() => {
     if (!art) return
     let live = true
-    loadDaPicture(art.file).then(url => { if (live) setArtUrl(url ? { file: art.file, url } : null) })
+    ;(lightMap ? loadDaPictureLight : loadDaPicture)(art.file).then(url => { if (live) setArtUrl(url ? { file: art.file, light: lightMap, url } : null) })
     return () => { live = false }
-  }, [art?.file]) // eslint-disable-line react-hooks/exhaustive-deps
-  const artHref = art && artUrl?.file === art.file ? artUrl.url : null
+  }, [art?.file, lightMap]) // eslint-disable-line react-hooks/exhaustive-deps
+  const artHref = art && artUrl?.file === art.file && artUrl.light === lightMap ? artUrl.url : null
   const hasArt = !!artHref
   useEffect(() => { if (!areaImage && hereImage) setAreaImage(hereImage) }, [areaImage, hereImage])
   // A different source (Genie maps just loaded) uses different area keys.
