@@ -26,6 +26,11 @@ rooms, using the Clip Studio brushes in `brushes/`:
   (`daMapsData.ts`): compass moves plain, climbs and every other move (go, up,
   out, swim…) in Lichborne's Classic / Classic Light `--map-arc-vertical` and
   `--map-arc-special` colours. A dashed line is a one-way exit.
+- **Saving makes the picture**: after the map is written, `autoPictures` paints
+  the floors whose picture is missing or older than the map (by `artStamp`),
+  from a copy of the map as saved, and writes the art entries back into the
+  file. A hand-painted picture is replaced only if you say so (asked once per
+  map). **🖌 Make picture** still paints every floor.
 - **🌳 Materials** (M) places Kaesken's Clip Studio pictures on the map:
   water, plazas and market stalls, docks, other (cemeteries), trees,
   transportation. The images are in `materials/<group>/` (32 px per map unit,

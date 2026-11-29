@@ -617,10 +617,10 @@ function drawArt() {
  * the map's own background shows through. It encodes in well under a second
  * and is about a tenth of a PNG's size for players to download.
  */
-function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save', parts: 'all' | 'paths' | 'roofs' = 'all'): Promise<Blob | null> {
+function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save', parts: 'all' | 'paths' | 'roofs' = 'all', m: DaMapFile = map): Promise<Blob | null> {
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(bb.w * scale)); c.height = Math.max(1, Math.round(bb.h * scale))
-  paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale, parts })
+  paintFloor(c.getContext('2d')!, m, z, brushes!, { ox: bb.x, oy: bb.y, scale, parts })
   // On the light background the preview is shown the way Lichborne shows it
   // on a light theme (LIGHT_PICTURE_FILTER, drawn once here, never a live
   // filter). The picture that's saved is always the plain one.
@@ -673,10 +673,82 @@ function pictureState(z: number): 'none' | 'ok' | 'old' | 'unused' | 'painted' {
   if (!a) return 'none'
   return a.stamp === artStamp(map, z) ? 'ok' : 'old'
 }
-const artStem = () => (map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_')
+const artStem = (m: DaMapFile = map) => (m.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_')
 
 /** Paint every floor that has roads or buildings, save the pictures, and remember them in the map. */
+/** Paint floor z of m and save it in the art folder beside mapPath; returns its art entry. */
+async function paintPicture(m: DaMapFile, z: number, mapPath: string, single: boolean): Promise<DaMapArt> {
+  const bb = floorBounds(m, z)!
+  // 3 pixels per map unit, as the hand-painted Crossing; smaller for a huge floor
+  const scale = Math.min(3, 12000 / Math.max(bb.w, bb.h))
+  const img = await paintImage(z, bb, scale, 'save', 'all', m)
+  if (!img || img.type !== 'image/webp') throw new Error(`${floorName(z)} couldn't be painted (too big?)`)
+  const file = single && z === 0 ? `${artStem(m)}.webp` : `${artStem(m)}@${z}.webp`
+  await api.saveArt(mapPath, file, await img.arrayBuffer())
+  return { z, file, x: bb.x, y: bb.y, scale, width: Math.round(bb.w * scale), height: Math.round(bb.h * scale), stamp: artStamp(m, z) }
+}
+
+// ── Pictures made when saving ──────────────────────────────────────────────
+// Saving paints the pictures of the floors that need it (no picture yet, or
+// older than the map) and drops ones with nothing left to draw, after the map
+// itself is written, so Save stays quick and the picture follows a moment
+// later. It paints a copy of the map as it was saved, so edits made meanwhile
+// wait for the next save. A floor still using a hand-painted picture is only
+// replaced if you say so (asked once per map).
+const keepHandPainted = new Set<string>()
+let autoBusy = false, autoAgain = false
+async function autoPictures(text: string, mapPath: string) {
+  if (!brushes) return
+  if (autoBusy) { autoAgain = true; return }
+  autoBusy = true
+  try {
+    await brushes.materialsLoaded
+    const m = parseDamap(text)
+    const zs = [...new Set([...m.rooms.map(r => r.z), ...(m.materials ?? []).map(t => t.z), ...(m.art ?? []).map(a => a.z)])]
+    const art = m.art ?? []
+    const want = zs.filter(z => floorHasArt(m, z))
+    const hand = want.filter(z => { const a = art.find(x => x.z === z); return a && !a.stamp })
+    let replaceHand = false
+    if (hand.length && !keepHandPainted.has(mapPath)) {
+      replaceHand = confirm(`${hand.map(z => `${floorName(z)} (${art.find(a => a.z === z)!.file})`).join(', ')} still ${hand.length === 1 ? 'uses a picture' : 'use pictures'} painted outside the editor, so your roads, roofs and materials don't show in Lichborne.\n\nReplace ${hand.length === 1 ? 'it' : 'them'} with the editor's picture now, and every time you save?`)
+      if (!replaceHand) keepHandPainted.add(mapPath)
+    }
+    const single = want.length === 1
+    const todo = want.filter(z => {
+      const a = art.find(x => x.z === z)
+      if (!a) return true
+      if (!a.stamp) return replaceHand
+      return a.stamp !== artStamp(m, z) || (single && z === 0) !== !a.file.includes('@')
+    })
+    const drop = art.filter(a => a.stamp && !want.includes(a.z))
+    if (!todo.length && !drop.length) return
+    const made: DaMapArt[] = art.filter(a => !todo.includes(a.z) && !drop.includes(a))
+    for (const z of todo) {
+      status.textContent = `Painting the picture: ${floorName(z)}…`
+      made.push(await paintPicture(m, z, mapPath, single))
+    }
+    made.sort((a, b) => a.z - b.z)
+    m.art = made.length ? made : undefined
+    await api.save(mapPath, stringifyDamap(m), "")
+    // the map on screen gets the same pictures (without counting as an unsaved change)
+    if (filePath === mapPath) { map.art = m.art; renderProps() }
+    toast('✓ Picture saved', todo.length ? `${todo.length} floor${todo.length === 1 ? '' : 's'} painted into the art folder` : 'old picture removed')
+    updateStatus()
+  } catch (err) {
+    alert(`The map was saved, but its picture couldn't be made:\n\n${(err as Error).message}`)
+  } finally {
+    autoBusy = false
+    if (autoAgain && filePath) { autoAgain = false; autoPictures(stringifyDamap(map), filePath) }
+  }
+}
+
+let makingPictures = false
 async function makePictures() {
+  if (autoBusy) { alert('The picture is being painted already; it will be done in a moment.'); return }
+  makingPictures = true
+  try { await makePicturesNow() } finally { makingPictures = false }
+}
+async function makePicturesNow() {
   if (!brushes) { alert("The picture brushes haven't loaded."); return }
   const zs = floors().filter(z => floorHasArt(map, z))
   if (!zs.length) { alert('Nothing to draw yet: give some links a surface (Road, Dirt path…), give rooms a roof, or place some materials.'); return }
@@ -692,14 +764,7 @@ async function makePictures() {
   try {
     for (const z of zs) {
       status.textContent = `Painting ${floorName(z)}…`
-      const bb = floorBounds(map, z)!
-      // 3 pixels per map unit, as the hand-painted Crossing; smaller for a huge floor
-      const scale = Math.min(3, 12000 / Math.max(bb.w, bb.h))
-      const img = await paintImage(z, bb, scale, 'save')
-      if (!img || img.type !== 'image/webp') throw new Error(`${floorName(z)} couldn't be painted (too big?)`)
-      const file = zs.length === 1 && z === 0 ? `${artStem()}.webp` : `${artStem()}@${z}.webp`
-      await api.saveArt(filePath, file, await img.arrayBuffer())
-      made.push({ z, file, x: bb.x, y: bb.y, scale, width: Math.round(bb.w * scale), height: Math.round(bb.h * scale), stamp: artStamp(map, z) })
+      made.push(await paintPicture(map, z, filePath!, zs.length === 1))
     }
   } catch (err) { alert(`Couldn't make the picture:\n\n${(err as Error).message}`); updateStatus(); return }
   change(() => { map.art = made })
@@ -1418,7 +1483,8 @@ async function save(saveAs: boolean): Promise<boolean> {
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   const suggested = (map.name || map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.damap'
   try {
-    const p = await api.save(saveAs ? null : filePath, stringifyDamap(map), suggested)
+    const text = stringifyDamap(map)
+    const p = await api.save(saveAs ? null : filePath, text, suggested)
     if (!p) return false
     filePath = p
     markDirty(false)
@@ -1426,11 +1492,12 @@ async function save(saveAs: boolean): Promise<boolean> {
     const probs = checkDamap(map)
     status.textContent = probs.length ? `Saved. Worth a look: ${probs.join('; ')}` : `Saved ${p}`
     // saving doesn't paint the picture: say so when it's missing or older than the map
-    const states = floors().filter(z => floorHasArt(map, z)).map(z => pictureState(z))
-    const note = states.some(st => st === 'none' || st === 'old') ? ' · picture not made yet: click 🖌 Make picture'
-      : states.includes('painted') ? ' · still using the hand-painted picture: 🖌 Make picture paints yours' : ''
-    toast(`✓ ${map.name || 'Map'} saved`, (p.split(/[\\/]/).pop() ?? '') + note)
+    const stale = floors().some(z => floorHasArt(map, z) && ['none', 'old', 'painted'].includes(pictureState(z)))
+      || (map.art ?? []).some(a => a.stamp && !floorHasArt(map, a.z))
+    toast(`✓ ${map.name || 'Map'} saved`, (p.split(/[\\/]/).pop() ?? '') + (stale && brushes ? ' · painting the picture…' : ''))
     renderProps()
+    // and the picture follows (unless this save is Make picture's own)
+    if (stale && !makingPictures) autoPictures(text, p)
     return true
   } catch (err) { alert(`Couldn't save:\n\n${(err as Error).message}`); return false }
 }
