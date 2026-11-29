@@ -155,7 +155,7 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     if (!mine.length) continue
     if (kind === 'bridge-stone') { for (const e of mine) stoneBridge(p, b, byId.get(e.a)!, byId.get(e.b)!); continue }
     const chains = chainsOf(mine, byId).sort((x, y) => chainLength(x, byId) - chainLength(y, byId))
-    for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge')
+    for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge', kind === 'bridge')
   }
   layer('trees')
   if (parts !== 'paths') for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
@@ -303,10 +303,11 @@ function densify(pts: { x: number; y: number }[]) {
  * the image's width spans the path and its length repeats along it, bending
  * with the curve a sliver at a time.
  */
-function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean) {
+function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean, straight = false) {
   if (!onCanvas(p, rooms, width + 4)) return
   const closed = rooms.length > 3 && rooms[0].id === rooms[rooms.length - 1].id
-  const pts = straightRuns(smooth(rooms.map(r => ({ x: r.x, y: r.y })), closed))
+  // bridges go straight from room to room and turn at an angle; everything else curves
+  const pts = straight ? rooms.map(r => ({ x: r.x, y: r.y })) : straightRuns(smooth(rooms.map(r => ({ x: r.x, y: r.y })), closed))
   const { w: iw, h: ih } = sizeOf(img)
   const unitsPerImg = width * ih / iw          // how long one copy of the image is, along the path
   const g = p.g
@@ -314,7 +315,7 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
     // bridges cast a soft shadow down-right (palette.txt)
     g.save()
     // shadowBlur, not a blur filter: a filter blurs a layer the size of the whole picture, every time
-    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = width * p.s; g.lineCap = 'round'; g.lineJoin = 'round'
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = width * p.s; g.lineCap = straight ? 'butt' : 'round'; g.lineJoin = straight ? 'miter' : 'round'
     g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 1.2 * p.s; g.shadowOffsetX = 1.2 * p.s; g.shadowOffsetY = 1.6 * p.s
     g.beginPath()
     pts.forEach((q, i) => { const [x, y] = px(p, q.x, q.y); if (i) g.lineTo(x, y); else g.moveTo(x, y) })
@@ -324,9 +325,15 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
   const cx0 = p.ox - pad, cy0 = p.oy - pad, cx1 = p.ox + g.canvas.width / p.s + pad, cy1 = p.oy + g.canvas.height / p.s + pad
   let along = 0
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i]
-    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    let a = pts[i - 1], b = pts[i]
+    let len = Math.hypot(b.x - a.x, b.y - a.y)
     if (len < 1e-6) continue
+    if (straight) {
+      // at a turn each piece runs on half a width past the room, so the corner is filled, not notched
+      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, e0 = i > 1 ? width / 2 : 0, e1 = i < pts.length - 1 ? width / 2 : 0
+      a = { x: a.x - ux * e0, y: a.y - uy * e0 }; b = { x: b.x + ux * e1, y: b.y + uy * e1 }
+      len += e0 + e1
+    }
     // a sliver off the canvas (the editor paints just what's on screen) is skipped, but still counts along the path
     if (Math.max(a.x, b.x) < cx0 || Math.min(a.x, b.x) > cx1 || Math.max(a.y, b.y) < cy0 || Math.min(a.y, b.y) > cy1) { along += len; continue }
     const angle = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2
@@ -367,9 +374,11 @@ function stoneBridge(p: Paint, b: Brushes, r1: DaMapRoom, r2: DaMapRoom) {
 
 // ── Buildings ───────────────────────────────────────────────────────────────
 
-/** Linked roofed rooms (raised with raised, not with not), each set one
- *  roof. The building name isn't used. Raised roofs come last, so they're
- *  drawn on top. */
+/** How many storeys up a room's roof is (0 = not raised). */
+export const roofLevel = (r: DaMapRoom) => r.raised ?? 0
+
+/** Linked roofed rooms at the same roof level, each set one roof. The
+ *  building name isn't used. Higher roofs come later, so they're drawn on top. */
 export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): DaMapRoom[][] {
   const parent = new Map<number, number>()
   const find = (x: number): number => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x)!)!); x = parent.get(x)! } return x }
@@ -378,7 +387,7 @@ export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): D
     if (!r.building) continue
     for (const e of r.exits) {
       const o = byId.get(e.to)
-      if (o?.building && !!o.raised === !!r.raised) parent.set(find(r.id), find(o.id))
+      if (o?.building && roofLevel(o) === roofLevel(r)) parent.set(find(r.id), find(o.id))
     }
   }
   const groups = new Map<number, DaMapRoom[]>()
@@ -387,23 +396,28 @@ export function buildingsOf(rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): D
     if (!groups.has(k)) groups.set(k, [])
     groups.get(k)!.push(r)
   }
-  return [...groups.values()].sort((a, b) => Number(!!a[0].raised) - Number(!!b[0].raised))
+  return [...groups.values()].sort((a, b) => roofLevel(a[0]) - roofLevel(b[0]))
 }
 
 /**
- * A lower roof carries on under the raised roofs it's linked to, so a raised
- * roof stands ON it instead of beside it with a gap. Each raised set linked to
- * any room of `bld` is added to the lower roof's shape; the raised roof is
- * drawn afterwards, on top, and hides it. Raised sets are returned unchanged.
+ * A roof carries on under the higher roofs linked to it, so a raised roof
+ * stands ON it instead of beside it with a gap. Every higher set joined to
+ * `bld` (directly, or through other higher sets) is added to its shape; those
+ * roofs are drawn afterwards, on top, and hide it.
  */
 function withRaisedAbove(bld: DaMapRoom[], rooms: DaMapRoom[], byId: Map<number, DaMapRoom>): DaMapRoom[] {
-  if (bld[0].raised) return bld
+  const level = roofLevel(bld[0])
   const out = new Set(bld)
-  const raisedSets = buildingsOf(rooms, byId).filter(g => g[0].raised)
-  for (const g of raisedSets) {
-    const ids = new Set(g.map(r => r.id))
-    const touches = bld.some(r => r.exits.some(e => ids.has(e.to))) || g.some(r => r.exits.some(e => out.has(byId.get(e.to)!)))
-    if (touches) for (const r of g) out.add(r)
+  const higher = buildingsOf(rooms, byId).filter(g => roofLevel(g[0]) > level)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const g of higher) {
+      if (out.has(g[0])) continue
+      if (g.some(r => r.exits.some(e => out.has(byId.get(e.to)!))) || [...out].some(r => r.exits.some(e => g.some(o => o.id === e.to)))) {
+        for (const r of g) out.add(r)
+        grew = true
+      }
+    }
   }
   return [...out]
 }
@@ -429,6 +443,23 @@ function roof(p: Paint, b: Brushes, rooms: DaMapRoom[]) {
     seen.add(k)
     links.push([r, rooms.find(o => o.id === e.to)!])
   }
+  // rings of four linked rooms: r - a - q - c - r
+  const nb = new Map<number, Set<number>>()
+  for (const [a, c] of links) { (nb.get(a.id) ?? nb.set(a.id, new Set()).get(a.id)!).add(c.id); (nb.get(c.id) ?? nb.set(c.id, new Set()).get(c.id)!).add(a.id) }
+  const byIdHere = new Map(rooms.map(r => [r.id, r]))
+  const quads: DaMapRoom[][] = [], seenQ = new Set<string>()
+  for (const r of rooms) {
+    const ns = [...(nb.get(r.id) ?? [])]
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      for (const q of nb.get(ns[i]) ?? []) {
+        if (q === r.id || !nb.get(ns[j])?.has(q)) continue
+        const k = [r.id, ns[i], q, ns[j]].sort((x, y) => x - y).join(',')
+        if (seenQ.has(k)) continue
+        seenQ.add(k)
+        quads.push([r.id, ns[i], q, ns[j]].map(id => byIdHere.get(id)!))
+      }
+    }
+  }
   const shape = (half: number) => {
     const path = new Path2D()
     for (const r of rooms) {
@@ -447,6 +478,14 @@ function roof(p: Paint, b: Brushes, rooms: DaMapRoom[]) {
       if (area < 0) pts.reverse()
       path.moveTo(...pts[0]); for (const q of pts.slice(1)) path.lineTo(...q); path.closePath()
     }
+    // four rooms linked in a ring (a block round a courtyard) would leave a hole in the middle: fill it
+    for (const quad of quads) {
+      const pts = quad.map(r => px(p, r.x, r.y))
+      let area = 0
+      for (let i = 0; i < 4; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % 4]; area += x1 * y2 - x2 * y1 }
+      if (area < 0) pts.reverse()
+      path.moveTo(...pts[0]); for (const q of pts.slice(1)) path.lineTo(...q); path.closePath()
+    }
     return path
   }
   const outer = shape(HALF), inner = shape(HALF - 0.7)
@@ -457,8 +496,8 @@ function roof(p: Paint, b: Brushes, rooms: DaMapRoom[]) {
   g.save()
   // the edge, casting a soft shadow down-right
   g.save()
-  // a raised roof stands higher, so its shadow falls further
-  const up = rooms[0].raised ? 1.8 : 1
+  // a raised roof stands higher, so its shadow falls further, more for each storey
+  const up = 1 + 0.8 * roofLevel(rooms[0])
   g.shadowColor = 'rgba(0,0,0,0.58)'; g.shadowBlur = 1.5 * up * p.s; g.shadowOffsetX = 1.2 * up * p.s; g.shadowOffsetY = 1.8 * up * p.s
   g.fillStyle = ROOF_EDGE; g.fill(outer, 'nonzero')
   g.restore()

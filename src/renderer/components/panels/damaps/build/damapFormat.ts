@@ -63,9 +63,11 @@ export interface DaMapRoom {
   lich?:        number
   /** has a roof in the map's picture (any value): linked roofed rooms share one roof */
   building?:    string
-  /** its roof stands above the building it's joined to (an upper storey):
-   *  drawn as its own roof on top, while the rooms stay linked */
-  raised?:      boolean
+  /** how many storeys its roof stands above the building it's joined to
+   *  (1 = one storey up): drawn as its own roof on top of the lower ones,
+   *  while the rooms stay linked. Absent = not raised. (Files from before
+   *  editor 1.3.19 wrote `true`, read as 1.) */
+  raised?:      number
   exits:        DaMapExit[]
 }
 
@@ -173,7 +175,8 @@ export function parseDamap(text: string): DaMapFile {
       if (str(r.linksTo).trim()) room.linksTo = str(r.linksTo).trim()
       if (num(r.lich) > 0) room.lich = Math.trunc(num(r.lich))
       if (str(r.building).trim()) room.building = str(r.building).trim()
-      if (room.building && r.raised === true) room.raised = true
+      const up = r.raised === true ? 1 : Math.min(9, Math.max(0, Math.trunc(num(r.raised))))
+      if (room.building && up > 0) room.raised = up
       return room
     }),
     labels: labels.map((l0): DaMapLabel => {
@@ -227,7 +230,7 @@ export function artStamp(m: DaMapFile, z: number): string {
   for (const r of m.rooms) {
     if (r.z !== z) continue
     const surf = r.exits.filter(e => e.surface && e.to).map(e => `${e.to}:${e.surface}`).sort().join(',')
-    parts.push(`${r.id}@${r.x},${r.y}${r.building ? `#${r.building}${r.raised ? '^' : ''}` : ''}${surf ? `[${surf}]` : ''}`)
+    parts.push(`${r.id}@${r.x},${r.y}${r.building ? `#${r.building}${'^'.repeat(r.raised ?? 0)}` : ''}${surf ? `[${surf}]` : ''}`)
   }
   parts.sort()
   // placed materials, in order (order is which is painted on top); none on the
@@ -291,7 +294,7 @@ export function stringifyDamap(m: DaMapFile): string {
       if (r.linksTo) o.linksTo = r.linksTo
       if (r.lich) o.lich = r.lich
       if (r.building) o.building = r.building
-      if (r.building && r.raised) o.raised = true
+      if (r.building && r.raised) o.raised = r.raised
       return o
     }),
     labels: m.labels,

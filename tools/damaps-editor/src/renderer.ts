@@ -1001,12 +1001,18 @@ function renderManyProps(rooms: DaMapRoom[]) {
   const none = h('button', {}, 'No roof')
   ;(none as HTMLButtonElement).disabled = !rooms.some(r => r.building)
   none.onclick = () => change(() => rooms.forEach(r => { delete r.building; delete r.raised }))
-  const allUp = rooms.every(r => r.raised)
-  const raise = h('button', {}, allUp ? 'Lower their roof' : 'Raise their roof')
-  raise.title = allUp ? 'Back under the same roof as the rooms they join' : 'An upper storey: their own roof, drawn standing on top of the roof they join, still linked'
-  ;(raise as HTMLButtonElement).disabled = !rooms.some(r => r.building)
-  raise.onclick = () => change(() => rooms.forEach(r => { if (allUp || !r.building) delete r.raised; else r.raised = true }))
-  props.append(h('div', { class: 'row' }, one, none, raise))
+  const roofed = rooms.filter(r => r.building)
+  const raise = h('button', {}, 'Raise their roof')
+  raise.title = 'One storey up: their own roof, drawn standing on top of the roof they join, still linked. Raise again for another storey.'
+  ;(raise as HTMLButtonElement).disabled = !roofed.length || roofed.every(r => (r.raised ?? 0) >= 9)
+  raise.onclick = () => change(() => roofed.forEach(r => { r.raised = Math.min(9, (r.raised ?? 0) + 1) }))
+  const lower = h('button', {}, 'Lower their roof')
+  lower.title = 'One storey down; at the bottom they share the roof of the rooms they join'
+  ;(lower as HTMLButtonElement).disabled = !roofed.some(r => r.raised)
+  lower.onclick = () => change(() => roofed.forEach(r => { const v = (r.raised ?? 0) - 1; if (v > 0) r.raised = v; else delete r.raised }))
+  props.append(h('div', { class: 'row' }, one, none), h('div', { class: 'row' }, raise, lower))
+  const levels = [...new Set(roofed.map(r => r.raised ?? 0))]
+  if (roofed.length) props.append(h('p', { class: 'hint' }, levels.length === 1 ? (levels[0] ? `Roof raised ${levels[0]} storey${levels[0] === 1 ? '' : 's'}.` : 'Roof not raised.') : 'Their roofs are at different heights.'))
   props.append(h('h2', {}, 'Edit'))
   const link = h('button', {}, 'Link them in a row')
   link.title = 'Add exits both ways between each room and the next, in the order you selected them'
@@ -1047,10 +1053,14 @@ function renderRoomProps(r: DaMapRoom) {
   bchk.onchange = () => change(() => { if (bchk.checked) r.building = buildingNameFor(r.title); else { delete r.building; delete r.raised } })
   props.append(h('label', { class: 'check', title: 'Put a roof on this room. Linked rooms with a roof share one roof.' }, bchk, ' Roof'))
   if (r.building) {
-    const up = h('input', { type: 'checkbox' }) as HTMLInputElement
-    up.checked = !!r.raised
-    up.onchange = () => change(() => { if (up.checked) r.raised = true; else delete r.raised })
-    props.append(h('label', { class: 'check', title: 'For an upper storey: this room gets its own roof, drawn standing on top of the roof it joins, and stays linked to it.' }, up, ' Raised roof (upper storey)'))
+    const lvl = r.raised ?? 0
+    const raise = h('button', { title: 'One storey up: this room gets its own roof, drawn standing on top of the roof it joins, and stays linked to it. Raise again for another storey.' }, 'Raise roof')
+    ;(raise as HTMLButtonElement).disabled = lvl >= 9
+    raise.onclick = () => change(() => { r.raised = Math.min(9, lvl + 1) })
+    const lower = h('button', { title: 'One storey down; at the bottom it shares the roof of the rooms it joins' }, 'Lower roof')
+    ;(lower as HTMLButtonElement).disabled = !lvl
+    lower.onclick = () => change(() => { if (lvl > 1) r.raised = lvl - 1; else delete r.raised })
+    props.append(h('div', { class: 'row' }, raise, lower), h('p', { class: 'hint' }, lvl ? `Roof raised ${lvl} storey${lvl === 1 ? '' : 's'}.` : 'Roof not raised.'))
   }
   const ns = neighbours(r)
   for (const o of ns) {
