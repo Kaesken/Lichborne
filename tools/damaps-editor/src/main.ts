@@ -112,7 +112,7 @@ let updating = false
 async function getLatestMaps() {
   if (!win || updating) return
   updating = true
-  win.webContents.send('status', 'Checking Lichborne\'s GitHub for the latest maps…')
+  win.webContents.send('status', 'Checking the Da-Maps GitHub for the latest maps…')
   try {
     const folder = mapsFolder()
     const record = loadRecord()

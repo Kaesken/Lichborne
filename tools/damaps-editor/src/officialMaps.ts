@@ -72,7 +72,7 @@ export async function planUpdate(folder: string, record: Record_, fetchFn: Fetch
   // unlike GitHub's API).
   const raw = `https://raw.githubusercontent.com/${src.repo}/${src.ref}/${src.dir}`
   const idx = await fetchFn(`${raw}/index.json`, { headers: { 'User-Agent': 'DaMaps-Editor' } })
-  if (idx.status === 404) return { error: 'There are no official maps on Lichborne\'s GitHub yet. They arrive when the Da\'Maps maps are added to Lichborne.' }
+  if (idx.status === 404) return { error: 'There are no official maps on the Da-Maps GitHub yet.' }
   if (idx.status === 429 || idx.status === 403) return { error: 'GitHub is busy right now. Try again in a little while.' }
   if (!idx.ok) return { error: `GitHub answered ${idx.status}. Try again later.` }
   let listed: { name: string; sha: string }[]
