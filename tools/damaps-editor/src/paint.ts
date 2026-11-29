@@ -155,7 +155,9 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     if (!mine.length) continue
     if (kind === 'bridge-stone') { for (const e of mine) stoneBridge(p, b, byId.get(e.a)!, byId.get(e.b)!); continue }
     const chains = chainsOf(mine, byId).sort((x, y) => chainLength(x, byId) - chainLength(y, byId))
-    for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge', kind === 'bridge')
+    // bridges are all straight; roads and dirt paths go straight along north/south/east/west runs and curve elsewhere; rivers always curve
+    const mode = kind === 'bridge' ? 'straight' : kind === 'river' ? 'curve' : 'mixed'
+    for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge', mode)
   }
   layer('trees')
   if (parts !== 'paths') for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
@@ -303,11 +305,56 @@ function densify(pts: { x: number; y: number }[]) {
  * the image's width spans the path and its length repeats along it, bending
  * with the curve a sliver at a time.
  */
-function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean, straight = false) {
+type Pt = { x: number; y: number }
+/** North/south/east/west: the two rooms line up across or down. */
+const axial = (a: Pt, b: Pt) => Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01
+/** b is a corner: both legs run north/south/east/west and the road changes direction there. */
+function cornerAt(a: Pt, b: Pt, c: Pt) {
+  if (!axial(a, b) || !axial(b, c)) return false
+  const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)
+  return Math.abs(cross) > 1e-6 || dot < 0
+}
+
+/**
+ * The line a road follows: where two north/south/east/west legs meet, it turns at an angle
+ * (those points go in `corners`); everywhere else it curves through the rooms as before.
+ */
+function mixedPath(rooms: Pt[], closed: boolean, corners: Set<Pt>): Pt[] {
+  const n = rooms.length
+  let list = rooms
+  if (closed) {
+    // a loop: start it at a corner, so it can be cut there like an open road
+    const ring = rooms.slice(0, n - 1), m = ring.length
+    const k = ring.findIndex((_, j) => cornerAt(ring[(j - 1 + m) % m], ring[j], ring[(j + 1) % m]))
+    if (k < 0) return straightRuns(smooth(rooms, true))
+    list = [...ring.slice(k), ...ring.slice(0, k), ring[k]]
+  }
+  // cut at every corner and curve each piece on its own
+  const cuts = [0]
+  for (let j = 1; j < list.length - 1; j++) if (cornerAt(list[j - 1], list[j], list[j + 1])) cuts.push(j)
+  cuts.push(list.length - 1)
+  if (cuts.length === 2 && !closed) return straightRuns(smooth(list, false))
+  const out: Pt[] = []
+  for (let c = 1; c < cuts.length; c++) {
+    const part = list.slice(cuts[c - 1], cuts[c] + 1)
+    const curve = straightRuns(smooth(part, false))
+    // the piece's last point is the corner (or the end); the next piece starts on it
+    for (let i = c === 1 ? 0 : 1; i < curve.length; i++) out.push(curve[i])
+    if (c < cuts.length - 1 || closed) corners.add(out[out.length - 1])
+  }
+  if (closed) corners.add(out[0])
+  return out
+}
+
+function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean, mode: 'straight' | 'curve' | 'mixed' = 'curve') {
   if (!onCanvas(p, rooms, width + 4)) return
   const closed = rooms.length > 3 && rooms[0].id === rooms[rooms.length - 1].id
-  // bridges go straight from room to room and turn at an angle; everything else curves
-  const pts = straight ? rooms.map(r => ({ x: r.x, y: r.y })) : straightRuns(smooth(rooms.map(r => ({ x: r.x, y: r.y })), closed))
+  const straight = mode === 'straight'
+  const at = rooms.map(r => ({ x: r.x, y: r.y }))
+  // the points where a piece runs on past the room so the corner is filled (a bridge: every inner room)
+  const corners = new Set<Pt>()
+  const pts = straight ? at : mode === 'mixed' ? mixedPath(at, closed, corners) : straightRuns(smooth(at, closed))
+  if (straight) for (let i = 1; i < pts.length - 1; i++) corners.add(pts[i])
   const { w: iw, h: ih } = sizeOf(img)
   const unitsPerImg = width * ih / iw          // how long one copy of the image is, along the path
   const g = p.g
@@ -328,9 +375,9 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
     let a = pts[i - 1], b = pts[i]
     let len = Math.hypot(b.x - a.x, b.y - a.y)
     if (len < 1e-6) continue
-    if (straight) {
+    if (corners.has(a) || corners.has(b)) {
       // at a turn each piece runs on half a width past the room, so the corner is filled, not notched
-      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, e0 = i > 1 ? width / 2 : 0, e1 = i < pts.length - 1 ? width / 2 : 0
+      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, e0 = corners.has(a) ? width / 2 : 0, e1 = corners.has(b) ? width / 2 : 0
       a = { x: a.x - ux * e0, y: a.y - uy * e0 }; b = { x: b.x + ux * e1, y: b.y + uy * e1 }
       len += e0 + e1
     }
