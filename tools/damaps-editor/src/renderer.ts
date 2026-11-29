@@ -1609,7 +1609,11 @@ window.addEventListener('resize', () => scheduleArt(140))
 $('#undo').onclick = undo
 $('#redo').onclick = redo
 $('#save').onclick = () => save(false)
-$('#help-close').onclick = () => { $('#help').hidden = true }
+const HELP_KEY = 'damaps-editor.hideHelp'
+$('#help-close').onclick = () => {
+  $('#help').hidden = true
+  if (($('#help-hide') as HTMLInputElement).checked) localStorage.setItem(HELP_KEY, '1'); else localStorage.removeItem(HELP_KEY)
+}
 $('#latest').onclick = () => api.getLatest()
 $('#preview').onclick = () => api.openPreview()
 api.onStatus(t => { if (t) status.textContent = t; else updateStatus() })
@@ -1633,4 +1637,6 @@ api.setMenuCheck('lich-numbers', showLich)
 loadLich()
 load(emptyDamap(), null)
 setTool('select')
-$('#help').hidden = false
+// the help opens at start unless "Don't show this again" was ticked; Help → How to use the editor always opens it
+;($('#help-hide') as HTMLInputElement).checked = localStorage.getItem(HELP_KEY) === '1'
+$('#help').hidden = localStorage.getItem(HELP_KEY) === '1'
