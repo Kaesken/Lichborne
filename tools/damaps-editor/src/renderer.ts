@@ -77,6 +77,8 @@ let selRooms = new Set<number>()
 let selLabel: number | null = null
 /** the placed material that's selected (an index into map.materials) */
 let selMat: number | null = null
+/** a material copied with Ctrl+C: pasted (Ctrl+V) at the pointer with the same size and turn, on any floor or map */
+let copiedMat: DaMapMaterial | null = null
 /** a material picked in the Materials panel, waiting for a click on the map */
 let placing: string | null = null
 let past: string[] = []
@@ -1276,6 +1278,19 @@ window.addEventListener('keydown', e => {
   if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
   if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
   if (ctrl && e.key.toLowerCase() === 'd' && selMat != null) { e.preventDefault(); const t = map.materials![selMat]; change(() => { map.materials!.push({ ...t, x: t.x + 10, y: t.y + 10 }) }, { props: false }); selectMat(map.materials!.length - 1); return }
+  if (ctrl && e.key.toLowerCase() === 'c' && selMat != null && !window.getSelection()?.toString()) {
+    e.preventDefault()
+    copiedMat = { ...map.materials![selMat] }
+    status.textContent = `Copied ${materialInfo(copiedMat.item)?.name ?? 'the material'}. Ctrl+V pastes it where the pointer is, the same size and turn.`
+    return
+  }
+  if (ctrl && e.key.toLowerCase() === 'v' && copiedMat) {
+    e.preventDefault()
+    const t: DaMapMaterial = { ...copiedMat, x: Math.round(pointerWorld.x * 2) / 2, y: Math.round(pointerWorld.y * 2) / 2, z: floor }
+    change(() => { (map.materials ??= []).push(t) }, { props: false })
+    selectMat(map.materials!.length - 1)
+    return
+  }
   if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); select(map.rooms.filter(r => r.z === floor).map(r => r.id)); return }
   if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); openMap(); return }
   if (ctrl && e.key.toLowerCase() === 'n') { e.preventDefault(); newMap(); return }
