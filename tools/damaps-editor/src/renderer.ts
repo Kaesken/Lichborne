@@ -87,7 +87,10 @@ const view = { tx: 0, ty: 0, s: 3 }
 let byId = new Map<number, DaMapRoom>()
 /** What new links are drawn as ('' = a plain link). */
 let linkSurface = ''
-// The maps in the map folder, for "Doorway to": shown by name, stored by link name.
+// The maps in the map folder, for "Attach to Map": shown by name. What's saved is
+// the map's hidden link key (its `file` field, e.g. Map1_Crossing.xml, a name kept
+// from the Genie maps these came from): the editor never shows it, and gives a
+// new map a unique one when it's first saved.
 let mapIndex: MapEntry[] = []
 const mapForLink = (link: string) => mapIndex.find(m => m.links.some(l => l.toLowerCase() === link.toLowerCase()))
 const doorwayName = (link: string) => mapForLink(link)?.name ?? link
@@ -214,7 +217,7 @@ function render() {
     const fill = r.color ? ` style="fill:${r.color}"` : ''
     const up = r.exits.some(e => e.exit === 'up' || (byId.get(e.to)?.z ?? floor) > floor)
     const down = r.exits.some(e => e.exit === 'down' || (byId.get(e.to)?.z ?? floor) < floor)
-    const tip = `#${r.id} ${r.title || '(no title)'}${r.linksTo ? `\nDoorway to ${doorwayName(r.linksTo)}` : ''}`
+    const tip = `#${r.id} ${r.title || '(no title)'}${r.linksTo ? `\nAttached to ${doorwayName(r.linksTo)}` : ''}`
     rooms += `<g class="rm${sel ? ' sel' : ''}${r.linksTo ? ' door' : ''}" data-room="${r.id}"><title>${esc(tip)}</title>`
       + `<rect x="${r.x - HALF}" y="${r.y - HALF}" width="8" height="8" rx="1"${fill}/>`
       + (up ? `<path class="updown" d="M${r.x - 1.6} ${r.y - 0.4}l1.6 -2.8l1.6 2.8z"/>` : '')
@@ -449,7 +452,7 @@ function drawLich() {
   gLich.innerHTML = s
 }
 function lichRoomText(r: DaMapRoom): string {
-  if (r.linksTo) return 'A doorway isn\'t matched to a Lich room: it stands for the map it leads to.'
+  if (r.linksTo) return 'A square attached to another map isn\'t matched to a Lich room: it stands for the map it opens.'
   if (!lichDb) return lichNote
   if (r.lich != null && !lichDb.has(r.lich)) return `⚠ Lich's map has no room #${r.lich}. Check the number, or clear it to let Da'Maps match the room by itself.`
   const l = lichOf.get(r.id)
@@ -673,7 +676,9 @@ function pictureState(z: number): 'none' | 'ok' | 'old' | 'unused' | 'painted' {
   if (!a) return 'none'
   return a.stamp === artStamp(map, z) ? 'ok' : 'old'
 }
-const artStem = (m: DaMapFile = map) => (m.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_')
+/** Pictures are named after the .damap file (Crossing.damap → Crossing@0.webp). */
+const artStem = (m: DaMapFile = map, p: string | null = filePath) =>
+  ((p ? p.split(/[\\/]/).pop()!.replace(/\.damap$/i, '') : '') || m.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_')
 
 /** Paint every floor that has roads or buildings, save the pictures, and remember them in the map. */
 /** Paint floor z of m and save it in the art folder beside mapPath; returns its art entry. */
@@ -683,7 +688,7 @@ async function paintPicture(m: DaMapFile, z: number, mapPath: string, single: bo
   const scale = Math.min(3, 12000 / Math.max(bb.w, bb.h))
   const img = await paintImage(z, bb, scale, 'save', 'all', m)
   if (!img || img.type !== 'image/webp') throw new Error(`${floorName(z)} couldn't be painted (too big?)`)
-  const file = single && z === 0 ? `${artStem(m)}.webp` : `${artStem(m)}@${z}.webp`
+  const file = single && z === 0 ? `${artStem(m, mapPath)}.webp` : `${artStem(m, mapPath)}@${z}.webp`
   await api.saveArt(mapPath, file, await img.arrayBuffer())
   return { z, file, x: bb.x, y: bb.y, scale, width: Math.round(bb.w * scale), height: Math.round(bb.h * scale), stamp: artStamp(m, z) }
 }
@@ -875,9 +880,8 @@ function renderProps() {
 function renderMapProps() {
   props.append(h('h2', {}, 'Map'))
   props.append(field('Name', textBox(map.name, v => { map.name = v; updateTitle() }), 'The map\'s name as players will see it'))
-  props.append(field('Link name', textBox(map.file, v => { map.file = v }), 'How Da\'Maps and other maps\' doorways know this map. Not the name of the .damap file.'))
   props.append(field('Map id', textBox(map.id, v => { map.id = v }), 'A short id, e.g. 1 for the Crossing. Lichborne uses it behind the scenes to tell maps apart and remember where you were on each. Players never see it. Every map needs a different one.'))
-  props.append(h('p', { class: 'hint' }, 'Rename the .damap file however you like. Leave the link name and map id as they are on an existing map: doorways on other maps point at the link name.'))
+  props.append(h('p', { class: 'hint' }, 'Rename the .damap file and the map\'s name however you like. Leave the map id as it is on an existing map.'))
   if (map.includes?.length) props.append(h('p', { class: 'hint' }, `Also takes in: ${map.includes.map(f => f.replace(/\.xml$/i, '')).join(', ')}`))
   props.append(h('h2', {}, 'Check'))
   const probs = checkDamapIssues(map)
@@ -948,14 +952,14 @@ function colorPicker(current: string | undefined, set: (c: string | undefined) =
   return box
 }
 
-/** "Doorway to": the maps in your folder by name; the map's link name is what's saved. */
+/** "Attach to Map": the maps in your folder by name; the map's hidden link key is what's saved. */
 function doorwayPicker(r: DaMapRoom) {
   const sel = h('select') as HTMLSelectElement
   const cur = r.linksTo ?? ''
   const own = new Set([map.file, ...(map.includes ?? [])].map(l => l.toLowerCase()))
   const opts = mapIndex.filter(m => !m.links.some(l => own.has(l.toLowerCase())))
   const curMap = cur ? mapForLink(cur) : undefined
-  sel.append(new Option('(not a doorway)', ''))
+  sel.append(new Option('(not attached)', ''))
   for (const m of opts) sel.append(new Option(m.name, m.links[0]))
   // a link name the folder doesn't have: keep it, say so
   if (cur && !curMap) sel.append(new Option(`${cur} (not in your map folder)`, cur))
@@ -1040,7 +1044,7 @@ function renderRoomProps(r: DaMapRoom) {
   props.append(field('Floor', numBox(r.z, v => { r.z = v! }), '0 is the ground floor, 1 upstairs, -1 below'))
   props.append(h('h2', {}, 'Extra'))
   props.append(field('Other names', textBox((r.aliases ?? []).join('\n'), v => { const a = v.split('\n').map(s => s.trim()).filter(Boolean); if (a.length) r.aliases = a; else delete r.aliases }, { area: true, rows: 2, placeholder: 'One per line (optional)' }), 'Other names people search this room by, e.g. a shop\'s name'))
-  props.append(field('Doorway to', doorwayPicker(r), 'Makes this square a doorway onto another map'))
+  props.append(field('Attach to Map', doorwayPicker(r), 'Attaches this square to another map: players click it to open that map'))
   const lichBox = numBox(r.lich, v => { if (v) r.lich = v; else delete r.lich }, { blankOk: true })
   lichBox.id = 'lich-input'
   lichBox.placeholder = lichOf.has(r.id) ? String(lichOf.get(r.id)) : ''
@@ -1489,10 +1493,22 @@ function toast(text: string, sub = '') {
   toastTimer = window.setTimeout(() => { el.classList.add('gone') }, 2200)
 }
 
+/** A map's hidden link key (map.file) must be its own: a new map, or one saved
+ *  as a copy, gets one made from its name if another map in the folder has it. */
+function uniqueLinkKey(own: string | null) {
+  const taken = (k: string) => mapIndex.some(e => e.path !== own && e.links.some(l => l.toLowerCase() === k.toLowerCase()))
+  if (!taken(map.file)) return
+  const slug = (map.name || 'Map').replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '') || 'Map'
+  let k = `DaMap_${slug}.xml`
+  for (let i = 2; taken(k); i++) k = `DaMap_${slug}_${i}.xml`
+  map.file = k
+}
+
 async function save(saveAs: boolean): Promise<boolean> {
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   const suggested = (map.name || map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.damap'
   try {
+    uniqueLinkKey(saveAs ? null : filePath)
     const text = stringifyDamap(map)
     const p = await api.save(saveAs ? null : filePath, text, suggested)
     if (!p) return false

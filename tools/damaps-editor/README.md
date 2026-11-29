@@ -96,10 +96,14 @@ to `My Maps`). Da'Maps then uses that folder instead of the download, and its
 Lichborne rebuilds from your files. Nothing is downloaded and nothing in the
 folder is changed.
 
-Name the `.damap` files however you like. Inside each map, the **Link name**
-(e.g. `Map1_Crossing.xml`) is how Da'Maps and other maps' doorways know it, so
-leave it as it is on an existing map; a new map gets its own. **Doorway to** on
-a room links it to another map by that map's link name.
+Name the `.damap` files however you like; pictures are named after the file
+(`Crossing.damap` → `Crossing@0.webp`). Inside each map, a hidden link key (its
+`file` field, e.g. `Map1_Crossing.xml`, a name kept from the Genie maps these
+came from) is how Da'Maps, Latest maps and other maps know it. The editor
+doesn't show it: an existing map keeps its own, and a new map (or one saved as
+a copy) is given a unique one when it's saved. **Attach to Map** on a room
+attaches it to another map: players click the square to open that map, and the
+target's link key is what's saved.
 
 ## Getting the latest maps
 
