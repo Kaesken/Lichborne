@@ -50,6 +50,7 @@
           <g id="layer-art"></g>
           <g id="layer-lines"></g>
           <g id="layer-rooms"></g>
+          <g id="layer-lich"></g>
           <g id="layer-labels"></g>
           <g id="layer-ui"></g>
         </g>
@@ -95,7 +96,9 @@
     <ul>
       <li>Give each room its title and description exactly as the game shows them; that's how Da'Maps finds where you are.</li>
       <li><b>Doorway to</b> makes a square a doorway onto another map: pick the map from the list. <b>Open</b> jumps to it.</li>
-      <li><b>Lich room #</b> is optional: fill it in only when Da'Maps matches the room to the wrong Lich room.</li>
+      <li>The small number under each room is the <b>Lich room</b> Da'Maps matches it to, the same match Lichborne makes. A <b>?</b> with an amber outline means no match: check its title and description. The editor reads Lich's map from your Lich install (File → Choose Lich folder… if it isn't found), and View → Show Lich room numbers turns them off.</li>
+      <li><b>Lich room #</b> is optional: leave it blank (the matched number shows there in grey). Fill it in only when Da'Maps matches the room to the wrong Lich room.</li>
+      <li>The map's <b>Check</b> (click empty space) lists problems, each with a <b>Show</b> button that selects those rooms and brings them into view.</li>
     </ul>
     <p class="help-close"><button id="help-close" class="primary">Got it</button></p>
   </div>

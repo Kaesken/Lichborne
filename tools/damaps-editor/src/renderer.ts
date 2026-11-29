@@ -16,9 +16,11 @@
 import {
   type DaMapFile, type DaMapRoom, type DaMapExit,
   type DaMapArt,
-  EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, zoneToDamap, oppositeExit, directionBetween, artStamp,
+  EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, checkDamapIssues, damapToZone, zoneToDamap, oppositeExit, directionBetween, artStamp,
   LIGHT_PICTURE_FILTER,
 } from '../../damaps/damapFormat'
+import { matchGenieToLich } from '../../../src/renderer/components/panels/damaps/build/genieMatch'
+import { lichTitle, type LichRoom } from '../../../src/renderer/components/panels/mapTypes'
 import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds } from './paint'
 import { readGenieXml } from '../../damaps/readGenieXml'
 
@@ -32,6 +34,9 @@ interface Api {
   closeNow(): void
   onMenu(fn: (action: string) => void): void
   setLight(on: boolean): void
+  setMenuCheck(id: string, on: boolean): void
+  lichMap(): Promise<{ file: string; text: string } | { missing: 'lich' | 'map'; looked: string[] }>
+  chooseLich(): void
   getLatest(): void
   onStatus(fn: (text: string) => void): void
   onMapsUpdated(fn: (u: { written: string[]; renamed: [string, string][] }) => void): void
@@ -202,6 +207,142 @@ function render() {
   renderFloors()
   updateStatus()
   scheduleArt()
+  drawLich()
+  scheduleMatch()
+}
+
+// ── Lich room numbers ───────────────────────────────────────────────────────
+// Lich's own map (read from the Lich install, never changed) and the Lich room
+// each square matches, worked out with Lichborne's own matcher. Matching looks
+// at one map at a time, so it's the same answer Lichborne gets. Nothing here is
+// saved: a number typed in a room's "Lich room #" box is the only one stored.
+
+let lichDb: Map<number, LichRoom> | null = null
+let lichNote = 'Looking for Lich\'s map…'
+let lichOf = new Map<number, number>()        // room # → Lich room #
+let lichTimer = 0, lichKey = ''
+let showLich = localStorage.getItem('damaps-editor.lich-numbers') !== 'off'
+const gLich = $<SVGGElement>('#layer-lich')
+
+async function loadLich() {
+  lichNote = 'Reading Lich\'s map…'
+  updateLichInfo()
+  const r = await api.lichMap()
+  if ('text' in r) {
+    try {
+      const rows = JSON.parse(r.text) as LichRoom[]
+      const db = new Map<number, LichRoom>()
+      for (const x of rows) if (typeof x?.id === 'number') db.set(x.id, x)
+      lichDb = db
+      lichNote = `Lich's map: ${db.size.toLocaleString()} rooms (${r.file.split(/[\\/]/).pop()}).`
+    } catch { lichDb = null; lichNote = `Lich's map couldn't be read: ${r.file}` }
+  } else {
+    lichDb = null
+    lichNote = r.missing === 'lich'
+      ? 'Lich wasn\'t found, so rooms can\'t show their Lich numbers. If Lich is installed, click Choose Lich folder…'
+      : 'Lich was found, but not its DragonRealms map (data\\DR\\map-<number>.json). Lich downloads it when you log in with it. Or click Choose Lich folder…'
+  }
+  lichKey = ''
+  rematch()
+}
+function scheduleMatch() {
+  clearTimeout(lichTimer)
+  lichTimer = window.setTimeout(rematch, 350)
+}
+function rematch() {
+  if (lichDb && map.rooms.length) {
+    // only when the rooms changed (render also runs for a click or a floor change)
+    const key = JSON.stringify(map.rooms)
+    if (key !== lichKey) {
+      lichKey = key
+      const zone = damapToZone(map)
+      zone.id = 'm'
+      const res = matchGenieToLich(new Map([['m', zone]]), lichDb)
+      lichOf = new Map()
+      for (const [k, v] of res.lichOf) lichOf.set(Number(k.slice(k.lastIndexOf(':') + 1)), v)
+    }
+  } else { lichOf = new Map(); lichKey = '' }
+  drawLich()
+  updateLichInfo()
+}
+/** Rooms with no Lich room behind them (doorways aren't rooms). */
+function unmatchedRooms(): number[] {
+  return map.rooms.filter(r => !r.linksTo && !lichOf.has(r.id)).map(r => r.id)
+}
+function drawLich() {
+  if (!showLich || !lichDb) { gLich.innerHTML = ''; return }
+  let s = ''
+  for (const r of map.rooms) {
+    if (r.z !== floor || r.linksTo) continue
+    const l = lichOf.get(r.id)
+    if (l == null) {
+      s += `<rect class="nolich" x="${r.x - HALF - 1.4}" y="${r.y - HALF - 1.4}" width="${2 * HALF + 2.8}" height="${2 * HALF + 2.8}" rx="2"/>`
+        + `<text class="lichno none" x="${r.x}" y="${r.y + HALF + 1.6}">?</text>`
+    } else s += `<text class="lichno${r.lich ? ' set' : ''}" x="${r.x}" y="${r.y + HALF + 1.6}">${l}</text>`
+  }
+  gLich.innerHTML = s
+}
+function lichRoomText(r: DaMapRoom): string {
+  if (r.linksTo) return 'A doorway isn\'t matched to a Lich room: it stands for the map it leads to.'
+  if (!lichDb) return lichNote
+  if (r.lich != null && !lichDb.has(r.lich)) return `⚠ Lich's map has no room #${r.lich}. Check the number, or clear it to let Da'Maps match the room by itself.`
+  const l = lichOf.get(r.id)
+  if (l == null) return '⚠ Not matched to a Lich room. Check that the title and description match the game exactly, or type the Lich room # above.'
+  const t = lichTitle(lichDb.get(l)!)
+  return `${r.lich ? 'Set by hand to' : 'Matched to'} Lich room #${l}${t ? `: ${t}` : ''}.`
+}
+function lichMapText(): string {
+  if (!lichDb) return lichNote
+  const rooms = map.rooms.filter(r => !r.linksTo).length
+  if (!rooms) return lichNote
+  const n = rooms - unmatchedRooms().length
+  return `${lichNote} This map: ${n} of ${rooms} rooms matched${n === rooms ? ' ✓' : ''}.`
+}
+/** Updates the Lich lines in the side panel in place (never rebuilds it: you may be typing). */
+function updateLichInfo() {
+  const stats = document.getElementById('lich-stats')
+  if (stats) stats.textContent = lichMapText()
+  const un = document.getElementById('lich-unmatched') as HTMLButtonElement | null
+  if (un) un.disabled = !lichDb || !unmatchedRooms().length
+  const one = selRooms.size === 1 ? byId.get([...selRooms][0]) : undefined
+  const line = document.getElementById('lich-room')
+  if (line && one) line.textContent = lichRoomText(one)
+  const box = document.getElementById('lich-input') as HTMLInputElement | null
+  if (box && one) box.placeholder = lichOf.has(one.id) ? String(lichOf.get(one.id)) : ''
+}
+function toggleLichNumbers() {
+  showLich = !showLich
+  localStorage.setItem('damaps-editor.lich-numbers', showLich ? 'on' : 'off')
+  api.setMenuCheck('lich-numbers', showLich)
+  drawLich()
+}
+
+/** Select rooms and bring them into view, going to their floor if none are on this one. */
+function showRooms(ids: number[]) {
+  const rooms = ids.map(id => byId.get(id)).filter((r): r is DaMapRoom => !!r)
+  if (!rooms.length) return
+  if (!rooms.some(r => r.z === floor)) floor = rooms[0].z
+  const here = rooms.filter(r => r.z === floor)
+  select(here.map(r => r.id))
+  const xs = here.map(r => r.x), ys = here.map(r => r.y)
+  const rect = svg.getBoundingClientRect()
+  if (rect.width) {
+    const minX = Math.min(...xs) - 30, maxX = Math.max(...xs) + 30, minY = Math.min(...ys) - 30, maxY = Math.max(...ys) + 30
+    view.s = Math.max(0.3, Math.min(view.s, 8, rect.width / (maxX - minX), rect.height / (maxY - minY)))
+    view.tx = rect.width / 2 - ((minX + maxX) / 2) * view.s
+    view.ty = rect.height / 2 - ((minY + maxY) / 2) * view.s
+    applyView()
+  }
+  const elsewhere = rooms.length - here.length
+  status.textContent = `Selected ${here.length} room${here.length === 1 ? '' : 's'} on this floor${elsewhere ? `, and ${elsewhere} more on other floors` : ''}`
+}
+/** "3 rooms have no exits" said about the one room you're looking at. */
+function roomIssueText(t: string): string {
+  if (/no exits/.test(t)) return 'This room has no exits, and nothing leads to it. Link it to a neighbour with the Link tool.'
+  if (/no title/.test(t)) return 'This room has no title. Type it exactly as the game shows it.'
+  if (/isn't on this map/.test(t)) return 'One of this room\'s exits leads to a room that isn\'t on this map. Check its To # below.'
+  if (/used twice/.test(t)) return 'Another room has the same room number.'
+  return t
 }
 
 // ── Picture ─────────────────────────────────────────────────────────────────
@@ -424,14 +565,30 @@ function renderMapProps() {
   props.append(h('h2', {}, 'Map'))
   props.append(field('Name', textBox(map.name, v => { map.name = v; updateTitle() }), 'The map\'s name as players will see it'))
   props.append(field('Link name', textBox(map.file, v => { map.file = v }), 'How Da\'Maps and other maps\' doorways know this map. Not the name of the .damap file.'))
-  props.append(field('Map id', textBox(map.id, v => { map.id = v }), 'A short id, e.g. 1 for the Crossing. Da\'Maps uses it to remember where you were.'))
+  props.append(field('Map id', textBox(map.id, v => { map.id = v }), 'A short id, e.g. 1 for the Crossing. Lichborne uses it behind the scenes to tell maps apart and remember where you were on each. Players never see it. Every map needs a different one.'))
   props.append(h('p', { class: 'hint' }, 'Rename the .damap file however you like. Leave the link name and map id as they are on an existing map: doorways on other maps point at the link name.'))
   if (map.includes?.length) props.append(h('p', { class: 'hint' }, `Also takes in: ${map.includes.map(f => f.replace(/\.xml$/i, '')).join(', ')}`))
   props.append(h('h2', {}, 'Check'))
-  const probs = checkDamap(map)
+  const probs = checkDamapIssues(map)
   if (!map.rooms.length) props.append(h('p', { class: 'hint' }, 'No rooms yet. Pick the Room tool (R) and click to place one.'))
   else if (!probs.length) props.append(h('p', { class: 'ok' }, `✓ ${map.rooms.length} rooms, nothing to fix`))
-  for (const p of probs) props.append(h('p', { class: 'warn' }, '⚠ ' + p))
+  for (const p of probs) {
+    const show = h('button', { class: 'small', title: 'Select these rooms and bring them into view' }, 'Show')
+    show.onclick = () => showRooms(p.rooms)
+    props.append(h('p', { class: 'warn issue' }, h('span', {}, '⚠ ' + p.text), show))
+  }
+  props.append(h('h2', {}, 'Lich room numbers'))
+  props.append(h('p', { id: 'lich-stats', class: 'hint' }, lichMapText()))
+  const unmatched = h('button', {}, 'Show unmatched')
+  unmatched.id = 'lich-unmatched'
+  unmatched.title = 'Select the rooms that have no Lich room behind them'
+  unmatched.onclick = () => showRooms(unmatchedRooms())
+  ;(unmatched as HTMLButtonElement).disabled = !lichDb || !unmatchedRooms().length
+  const choose = h('button', {}, 'Choose Lich folder…')
+  choose.title = 'Where Lich is installed (the folder with lich.rbw in it), if it wasn\'t found by itself'
+  choose.onclick = () => api.chooseLich()
+  props.append(h('div', { class: 'row' }, unmatched, choose))
+  props.append(h('p', { class: 'hint' }, 'The number under each room is the Lich room Da\'Maps matches it to, worked out the same way Lichborne does it, from the room\'s title, description and exits. A ? means no match. View → Show Lich room numbers turns them off.'))
   props.append(h('h2', {}, 'Picture'))
   const zs = [...new Set([...floors(), ...(map.art ?? []).map(a => a.z)])].sort((a, b) => b - a)
   const shown = zs.filter(z => pictureState(z) !== 'none' || floorHasArt(map, z))
@@ -554,6 +711,7 @@ function renderManyProps(rooms: DaMapRoom[]) {
 
 function renderRoomProps(r: DaMapRoom) {
   props.append(h('h2', {}, `Room #${r.id}`))
+  for (const p of checkDamapIssues(map)) if (p.rooms.includes(r.id)) props.append(h('p', { class: 'warn' }, '⚠ ' + roomIssueText(p.text)))
   const title = textBox(r.title, v => { r.title = v }, { placeholder: 'e.g. The Crossing, Hodierna Way' })
   props.append(field('Title', title, 'The room title exactly as the game shows it, without the brackets'))
   props.append(field('Description', textBox(r.descriptions.join('\n'), v => { r.descriptions = v.split('\n').map(s => s.trim()).filter(Boolean) }, { area: true, rows: 5, placeholder: 'The room description, as the game shows it. If the room has more than one (day and night), put each on its own line.' })))
@@ -566,7 +724,11 @@ function renderRoomProps(r: DaMapRoom) {
   props.append(h('h2', {}, 'Extra'))
   props.append(field('Other names', textBox((r.aliases ?? []).join('\n'), v => { const a = v.split('\n').map(s => s.trim()).filter(Boolean); if (a.length) r.aliases = a; else delete r.aliases }, { area: true, rows: 2, placeholder: 'One per line (optional)' }), 'Other names people search this room by, e.g. a shop\'s name'))
   props.append(field('Doorway to', doorwayPicker(r), 'Makes this square a doorway onto another map'))
-  props.append(field('Lich room #', numBox(r.lich, v => { if (v) r.lich = v; else delete r.lich }, { blankOk: true }), 'Only if Da\'Maps matches this room to the wrong Lich room. Leave blank otherwise.'))
+  const lichBox = numBox(r.lich, v => { if (v) r.lich = v; else delete r.lich }, { blankOk: true })
+  lichBox.id = 'lich-input'
+  lichBox.placeholder = lichOf.has(r.id) ? String(lichOf.get(r.id)) : ''
+  props.append(field('Lich room #', lichBox, 'Leave blank: Da\'Maps finds the Lich room by itself (its number shows here in grey). Only type a number if it picks the wrong one.'))
+  props.append(h('p', { id: 'lich-room', class: 'hint' }, lichRoomText(r)))
 
   props.append(h('h2', {}, 'Picture'))
   const bchk = h('input', { type: 'checkbox' }) as HTMLInputElement
@@ -964,6 +1126,8 @@ api.onMenu(async a => {
     case 'fit': fit(); return updateStatus()
     case 'help': $('#help').hidden = false; return
     case 'light': return toggleLight()
+    case 'lich-numbers': return toggleLichNumbers()
+    case 'lich-reload': return loadLich()
   }
 })
 
@@ -1003,6 +1167,8 @@ new ResizeObserver(() => updateStatus()).observe(svg)
 
 setTool('select')
 refreshMapIndex().then(() => { render(); renderProps() })
+api.setMenuCheck('lich-numbers', showLich)
+loadLich()
 load(emptyDamap(), null)
 setTool('room')
 $('#help').hidden = false

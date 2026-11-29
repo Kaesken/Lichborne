@@ -95,6 +95,20 @@ for s in 16 20 24 32 40; do rsvg-convert -w $s -h $s icon-small.svg -o $s.png; d
 `build.mjs` writes the .ico into the program file with resedit (electron-builder
 would need Windows tools for that), and the installer and uninstaller use it too.
 
+## Lich room numbers
+
+Under each room the editor shows the **Lich room** Da'Maps matches it to, worked
+out with Lichborne's own matcher from the room's title, description and exits.
+Matching looks at one map at a time, so the editor gets the same numbers
+Lichborne does with the same Lich map. A **?** with an amber outline means no
+match. Lich's map is read (never changed) from the usual Lich folders
+(`C:\Ruby4Lich5\Lich5`, `~/Lich5`) or one picked with **File → Choose Lich
+folder…**, remembered in `settings.json` in the editor's user data. Nothing is
+written into the map: a number typed in **Lich room #** is the only one stored,
+and it overrides the match. **View → Show Lich room numbers** turns the
+numbers off. The map panel says how many rooms matched, and **Show unmatched**
+selects the rest.
+
 ## Updates
 
 Everything is published from the Da-Maps repository

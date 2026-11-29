@@ -210,20 +210,28 @@ export function artStamp(m: DaMapFile, z: number): string {
 }
 
 /** Problems worth telling the person about before they share a map. Empty = fine. */
-export function checkDamap(m: DaMapFile): string[] {
-  const out: string[] = []
+/** A problem the map check found, and the rooms it's about (so the editor can show them). */
+export interface DaMapIssue { text: string; rooms: number[] }
+
+export function checkDamapIssues(m: DaMapFile): DaMapIssue[] {
+  const out: DaMapIssue[] = []
   const ids = new Set<number>()
   const dupes = new Set<number>()
   for (const r of m.rooms) { if (ids.has(r.id)) dupes.add(r.id); ids.add(r.id) }
-  if (dupes.size) out.push(`${dupes.size} room number${dupes.size === 1 ? ' is' : 's are'} used twice (${[...dupes].slice(0, 5).join(', ')})`)
-  const untitled = m.rooms.filter(r => !r.title.trim() && !r.linksTo).length
-  if (untitled) out.push(`${untitled} room${untitled === 1 ? ' has' : 's have'} no title`)
+  if (dupes.size) out.push({ text: `${dupes.size} room number${dupes.size === 1 ? ' is' : 's are'} used twice (${[...dupes].slice(0, 5).join(', ')})`, rooms: [...dupes] })
+  const untitled = m.rooms.filter(r => !r.title.trim() && !r.linksTo).map(r => r.id)
+  if (untitled.length) out.push({ text: `${untitled.length} room${untitled.length === 1 ? ' has' : 's have'} no title`, rooms: untitled })
   let broken = 0
-  for (const r of m.rooms) for (const e of r.exits) if (e.to && !ids.has(e.to)) broken++
-  if (broken) out.push(`${broken} exit${broken === 1 ? ' leads' : 's lead'} to a room that isn't on this map`)
-  const lone = m.rooms.filter(r => !r.exits.length && !m.rooms.some(o => o.exits.some(e => e.to === r.id))).length
-  if (lone) out.push(`${lone} room${lone === 1 ? ' has' : 's have'} no exits`)
+  const brokenRooms = new Set<number>()
+  for (const r of m.rooms) for (const e of r.exits) if (e.to && !ids.has(e.to)) { broken++; brokenRooms.add(r.id) }
+  if (broken) out.push({ text: `${broken} exit${broken === 1 ? ' leads' : 's lead'} to a room that isn't on this map`, rooms: [...brokenRooms] })
+  const lone = m.rooms.filter(r => !r.exits.length && !m.rooms.some(o => o.exits.some(e => e.to === r.id))).map(r => r.id)
+  if (lone.length) out.push({ text: `${lone.length} room${lone.length === 1 ? ' has' : 's have'} no exits`, rooms: lone })
   return out
+}
+
+export function checkDamap(m: DaMapFile): string[] {
+  return checkDamapIssues(m).map(i => i.text)
 }
 
 /**

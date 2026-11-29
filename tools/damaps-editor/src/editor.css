@@ -53,6 +53,14 @@ main { flex: 1; display: flex; min-height: 0; }
 .rm.door rect { stroke: var(--door); stroke-dasharray: 1.5 1; }
 .rm.sel rect { stroke: var(--sel); stroke-width: 1.6; }
 .rm .updown { fill: var(--accent-2); }
+/* Lich room numbers, under each room */
+#layer-lich { pointer-events: none; }
+.lichno { fill: var(--muted); font: 2.6px var(--font); text-anchor: middle; dominant-baseline: hanging; paint-order: stroke; stroke: var(--bg); stroke-width: .6px; }
+.lichno.set { fill: var(--accent); }
+.lichno.none { fill: var(--warn); font-weight: 700; }
+.nolich { fill: none; stroke: var(--warn); stroke-width: .5; stroke-dasharray: 1.2 .9; }
+p.issue { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button.small { padding: 1px 8px; font-size: 11px; }
 .rm text, .lbl text { fill: var(--text); font: 5px var(--font); pointer-events: none; }
 .rm text { fill: var(--muted); }
 .lbl text { font-weight: 600; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 1.2px; }

@@ -52,6 +52,7 @@ function menu() {
       { label: 'Save', click: () => send('save') },
       { label: 'Save as…', click: () => send('save-as') },
       { label: 'Show saved maps folder', click: () => shell.openPath(mapsFolder()) },
+      { label: 'Choose Lich folder…', click: () => chooseLichFolder() },
       { type: 'separator' },
       { label: 'Quit', click: () => win?.close() },
     ] },
@@ -65,6 +66,7 @@ function menu() {
     { label: 'View', submenu: [
       { label: 'Fit map to window   (F)', click: () => send('fit') },
       { id: 'light', label: 'Light background', type: 'checkbox', click: () => send('light') },
+      { id: 'lich-numbers', label: 'Show Lich room numbers', type: 'checkbox', checked: true, click: () => send('lich-numbers') },
       { type: 'separator' },
       { role: 'togglefullscreen' },
       { role: 'toggleDevTools' },
@@ -154,6 +156,68 @@ async function getLatestMaps() {
 }
 ipcMain.on('get-latest', () => { getLatestMaps() })
 
+// ── Lich's map ──────────────────────────────────────────────────────────────
+// Read only, to show which Lich room each square is matched to (the same match
+// Lichborne makes). Found in the usual install folders, or one picked with
+// File → Choose Lich folder…, remembered in settings.json.
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json')
+function readSettings(): { lichDir?: string } {
+  try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); return s && typeof s === 'object' ? s : {} } catch { return {} }
+}
+function writeSettings(s: { lichDir?: string }) {
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 1)) } catch { /* not saved: asked again next time */ }
+}
+/** The newest DragonRealms map file under a Lich folder (or its data folder), if any. */
+function lichMapIn(dir: string): string | null {
+  const best: { file: string; seq: number }[] = []
+  const scan = (d: string) => {
+    let names: string[] = []
+    try { names = fs.readdirSync(d) } catch { return }
+    for (const f of names) { const m = /^map-(\d+)\.json$/i.exec(f); if (m) best.push({ file: path.join(d, f), seq: Number(m[1]) }) }
+  }
+  for (const root of [path.join(dir, 'data'), dir]) {
+    let subs: fs.Dirent[] = []
+    try { subs = fs.readdirSync(root, { withFileTypes: true }) } catch { continue }
+    // Lich keeps one folder per game; DragonRealms' all start "DR" (DR, DRX, DRF…)
+    for (const s of subs) if (s.isDirectory() && /^DR/i.test(s.name)) scan(path.join(root, s.name))
+  }
+  scan(dir)                                       // the DR folder itself was picked
+  best.sort((a, b) => b.seq - a.seq)
+  return best[0]?.file ?? null
+}
+const lichCandidates = () => [...new Set([
+  readSettings().lichDir,
+  'C:\\Ruby4Lich5\\Lich5', path.join(os.homedir(), 'Lich5'), path.join(os.homedir(), 'lich5'), path.join(os.homedir(), 'lich'),
+].filter((d): d is string => !!d))]
+ipcMain.handle('lich-map', async () => {
+  let sawLich = false
+  for (const dir of lichCandidates()) {
+    if (!fs.existsSync(dir)) continue
+    sawLich = true
+    const file = lichMapIn(dir)
+    if (!file) continue
+    try { return { file, text: await fs.promises.readFile(file, 'utf8') } } catch { /* try the next folder */ }
+  }
+  return { missing: sawLich ? 'map' : 'lich', looked: lichCandidates() }
+})
+ipcMain.on('choose-lich', () => { chooseLichFolder() })
+async function chooseLichFolder() {
+  const r = await dialog.showOpenDialog(win!, {
+    title: 'Choose your Lich folder (the one with lich.rbw in it)',
+    defaultPath: readSettings().lichDir ?? (fs.existsSync('C:\\Ruby4Lich5') ? 'C:\\Ruby4Lich5' : os.homedir()),
+    properties: ['openDirectory'],
+  })
+  if (r.canceled || !r.filePaths[0]) return
+  const dir = r.filePaths[0]
+  if (!lichMapIn(dir)) {
+    await dialog.showMessageBox(win!, { type: 'warning', message: 'No Lich map in that folder', detail: `Lich keeps its DragonRealms map as data\\DR\\map-<number>.json inside the Lich folder (the folder with lich.rbw in it). None was found in:\n${dir}` })
+    return
+  }
+  writeSettings({ ...readSettings(), lichDir: dir })
+  send('lich-reload')
+}
+
 /** Every map in the map folder: its link names and its name, for "Doorway to". */
 ipcMain.handle('map-index', () => {
   const folder = mapsFolder()
@@ -216,6 +280,10 @@ ipcMain.handle('show-art', (_e, mapPath: string) => {
   return shell.openPath(dir)
 })
 ipcMain.on('dirty', (_e, d: boolean) => { dirty = d })
+ipcMain.on('menu-check', (_e, id: string, on: boolean) => {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(id)
+  if (item) item.checked = on
+})
 // the window says which background it's on, so the View menu's tick matches
 ipcMain.on('light', (_e, on: boolean) => {
   const item = Menu.getApplicationMenu()?.getMenuItemById('light')
