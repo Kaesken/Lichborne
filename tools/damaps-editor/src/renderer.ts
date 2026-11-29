@@ -75,6 +75,8 @@ let floor = 0
 const extraFloors = new Set<number>()
 let selRooms = new Set<number>()
 let selLabel: number | null = null
+/** place names selected along with rooms (box-select or Shift-click): they move, nudge and delete with them */
+let selLabels = new Set<number>()
 /** the placed material that's selected (an index into map.materials) */
 let selMat: number | null = null
 /** a material copied with Ctrl+C: pasted (Ctrl+V) at the pointer with the same size and turn, on any floor or map */
@@ -146,6 +148,7 @@ function restore(json: string) {
   const ids = new Set(map.rooms.map(r => r.id))
   selRooms = new Set([...selRooms].filter(id => ids.has(id)))
   if (selLabel != null && selLabel >= map.labels.length) selLabel = null
+  selLabels = new Set([...selLabels].filter(i => i < map.labels.length))
   if (selMat != null && selMat >= (map.materials?.length ?? 0)) selMat = null
   markDirty()
   render(); renderProps()
@@ -235,7 +238,7 @@ function render() {
   let labels = ''
   map.labels.forEach((l, i) => {
     if (l.z !== floor) return
-    labels += `<g class="lbl${selLabel === i ? ' sel' : ''}" data-label="${i}"><text x="${l.x + 1}" y="${l.y + 1}" dominant-baseline="text-before-edge" style="pointer-events:all;cursor:move">${esc(l.text || '(empty label)')}</text></g>`
+    labels += `<g class="lbl${selLabel === i || selLabels.has(i) ? ' sel' : ''}" data-label="${i}"><text x="${l.x + 1}" y="${l.y + 1}" dominant-baseline="text-before-edge" style="pointer-events:all;cursor:move">${esc(l.text || '(empty label)')}</text></g>`
   })
   gLabels.innerHTML = labels
   drawMaterials()
@@ -310,7 +313,7 @@ function hitMat(t: EventTarget | null): number | null {
   return g ? Number(g.getAttribute('data-mat')) : null
 }
 function selectMat(i: number | null) {
-  selRooms = new Set(); selLabel = null; selMat = i
+  selRooms = new Set(); selLabel = null; selLabels = new Set(); selMat = i
   render(); renderProps()
 }
 function placeMaterial(item: string, x: number, y: number, keepPlacing: boolean) {
@@ -886,8 +889,9 @@ function renderProps() {
   const rooms = [...selRooms].map(id => byId.get(id)).filter(Boolean) as DaMapRoom[]
   if (selLabel != null && map.labels[selLabel]) return renderLabelProps(selLabel)
   if (selMat != null && map.materials?.[selMat]) return renderMatProps(selMat)
-  if (rooms.length === 1) return renderRoomProps(rooms[0])
-  if (rooms.length > 1) return renderManyProps(rooms)
+  if (selLabels.size && !rooms.length) return renderLabelsProps()
+  if (rooms.length === 1 && !selLabels.size) return renderRoomProps(rooms[0])
+  if (rooms.length) return renderManyProps(rooms)
   renderMapProps()
 }
 
@@ -989,8 +993,19 @@ function doorwayPicker(r: DaMapRoom) {
   return box
 }
 
+/** Several place names selected (and no rooms). */
+function renderLabelsProps() {
+  const n = selLabels.size
+  props.append(h('h2', {}, `${n} place names selected`))
+  props.append(h('p', { class: 'hint' }, 'Drag any of them to move them all. Arrow keys nudge them. Click one on its own to edit its text.'))
+  const del = h('button', { class: 'danger' }, `Delete ${n} place names`)
+  del.onclick = () => deleteSelection()
+  props.append(h('div', { class: 'row' }, del))
+}
+
 function renderManyProps(rooms: DaMapRoom[]) {
-  props.append(h('h2', {}, `${rooms.length} rooms selected`))
+  const nl = selLabels.size
+  props.append(h('h2', {}, `${rooms.length} room${rooms.length === 1 ? '' : 's'}${nl ? ` and ${nl} place name${nl === 1 ? '' : 's'}` : ''} selected`))
   props.append(h('p', { class: 'hint' }, 'Drag any of them to move them all. Arrow keys nudge them.'))
   props.append(h('h2', {}, 'Colour for all'))
   props.append(colorPicker(undefined, c => rooms.forEach(r => { if (c) r.color = c; else delete r.color })))
@@ -1170,10 +1185,11 @@ function addLink(a: DaMapRoom, b: DaMapRoom, oneWay: boolean) {
 function deleteSelection() {
   if (selMat != null) { const i = selMat; selMat = null; change(() => { map.materials!.splice(i, 1); if (!map.materials!.length) delete map.materials }); return }
   if (selLabel != null) { const i = selLabel; selLabel = null; change(() => { map.labels.splice(i, 1) }); return }
-  if (!selRooms.size) return
-  const gone = new Set(selRooms)
-  selRooms = new Set()
+  if (!selRooms.size && !selLabels.size) return
+  const gone = new Set(selRooms), goneL = new Set(selLabels)
+  selRooms = new Set(); selLabels = new Set()
   change(() => {
+    if (goneL.size) map.labels = map.labels.filter((_, i) => !goneL.has(i))
     map.rooms = map.rooms.filter(r => !gone.has(r.id))
     for (const r of map.rooms) r.exits = r.exits.filter(e => !gone.has(e.to))
   })
@@ -1181,12 +1197,16 @@ function deleteSelection() {
 function nudge(dx: number, dy: number) {
   if (selMat != null) { const t = map.materials![selMat]; change(() => { t.x += dx; t.y += dy }); return }
   if (selLabel != null) { const l = map.labels[selLabel]; change(() => { l.x += dx; l.y += dy }); return }
-  if (!selRooms.size) return
-  change(() => { for (const id of selRooms) { const r = byId.get(id)!; r.x += dx; r.y += dy } })
+  if (!selRooms.size && !selLabels.size) return
+  change(() => {
+    for (const id of selRooms) { const r = byId.get(id)!; r.x += dx; r.y += dy }
+    for (const i of selLabels) { const l = map.labels[i]; l.x += dx; l.y += dy }
+  })
 }
-function select(ids: Iterable<number>, label: number | null = null) {
+function select(ids: Iterable<number>, label: number | null = null, labels: Iterable<number> = []) {
   selRooms = new Set(ids)
   selLabel = label
+  selLabels = new Set(labels)
   selMat = null
   render(); renderProps()
 }
@@ -1196,7 +1216,7 @@ function select(ids: Iterable<number>, label: number | null = null) {
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; tx: number; ty: number }
   // `unselect`: in Room mode, a plain click on an already-selected room lets it go (unless it's dragged)
-  | { kind: 'move'; start: { x: number; y: number }; orig: Map<number, { x: number; y: number }>; before: string; moved: boolean; unselect?: number; only?: number }
+  | { kind: 'move'; start: { x: number; y: number }; orig: Map<number, { x: number; y: number }>; origL: Map<number, { x: number; y: number }>; before: string; moved: boolean; unselect?: number; only?: number; onlyLabel?: number }
   | { kind: 'label'; i: number; start: { x: number; y: number }; orig: { x: number; y: number }; before: string; moved: boolean }
   | { kind: 'box'; start: { x: number; y: number }; add: boolean }
   | { kind: 'link'; from: number }
@@ -1257,6 +1277,18 @@ svg.addEventListener('mousedown', e => {
   }
   // select tool (and clicks on existing things with the other tools)
   if (label != null) {
+    // Shift/Ctrl-click adds a place name to (or takes it out of) the selection
+    if (e.shiftKey || e.ctrlKey) {
+      const ls = new Set(selLabels)
+      if (selLabel != null) ls.add(selLabel)
+      if (ls.has(label)) ls.delete(label); else ls.add(label)
+      select(selRooms, null, ls)
+      if (!ls.has(label)) return
+      drag = moveDrag(w)
+      return
+    }
+    // part of a group: dragging moves the whole group; a plain click keeps just this name
+    if (selLabels.has(label) && (selRooms.size || selLabels.size > 1)) { drag = { ...moveDrag(w), onlyLabel: label }; return }
     select([], label)
     const l = map.labels[label]
     drag = { kind: 'label', i: label, start: w, orig: { x: l.x, y: l.y }, before: snapshot(), moved: false }
@@ -1272,11 +1304,12 @@ svg.addEventListener('mousedown', e => {
     if (e.shiftKey || e.ctrlKey) {
       const s = new Set(selRooms)
       if (s.has(room)) s.delete(room); else s.add(room)
-      select(s)
+      const ls = new Set(selLabels)
+      if (selLabel != null) ls.add(selLabel)
+      select(s, null, ls)
       if (!s.has(room)) return
     } else if (!selRooms.has(room)) select([room])
-    const orig = new Map([...selRooms].map(id => { const r = byId.get(id)!; return [id, { x: r.x, y: r.y }] as const }))
-    drag = { kind: 'move', start: w, orig, before: snapshot(), moved: false, unselect, only }
+    drag = { ...moveDrag(w), unselect, only }
     return
   }
   // a placed material (Select tool only; Shift-drag over one still draws a selection box)
@@ -1287,8 +1320,15 @@ svg.addEventListener('mousedown', e => {
     return
   }
   drag = { kind: 'box', start: w, add: e.shiftKey || e.ctrlKey }
-  if (!drag.add && (selRooms.size || selLabel != null || selMat != null)) select([])
+  if (!drag.add && (selRooms.size || selLabels.size || selLabel != null || selMat != null)) select([])
 })
+
+/** Start dragging everything selected: the rooms and any place names with them. */
+function moveDrag(w: { x: number; y: number }): Drag & { kind: 'move' } {
+  const orig = new Map([...selRooms].map(id => { const r = byId.get(id)!; return [id, { x: r.x, y: r.y }] as const }))
+  const origL = new Map([...selLabels].map(i => [i, { x: map.labels[i].x, y: map.labels[i].y }] as const))
+  return { kind: 'move', start: w, orig, origL, before: snapshot(), moved: false }
+}
 
 window.addEventListener('mousemove', e => {
   const w = toWorld(e.clientX, e.clientY)
@@ -1302,10 +1342,11 @@ window.addEventListener('mousemove', e => {
     const dx = w.x - drag.start.x, dy = w.y - drag.start.y
     if (!drag.moved && Math.hypot(dx, dy) * view.s < 3) return
     drag.moved = true
-    // snap the room that was grabbed; the others keep their offsets
-    const first = drag.orig.values().next().value!
+    // snap the first room (or place name) of the selection; the others keep their offsets
+    const first = (drag.orig.values().next().value ?? drag.origL.values().next().value)!
     const sx = snap(first.x + dx, e.altKey) - first.x, sy = snap(first.y + dy, e.altKey) - first.y
     for (const [id, o] of drag.orig) { const r = byId.get(id); if (r) { r.x = o.x + sx; r.y = o.y + sy } }
+    for (const [i, o] of drag.origL) { const l = map.labels[i]; if (l) { l.x = o.x + sx; l.y = o.y + sy } }
     render()
   } else if (drag.kind === 'label') {
     const dx = w.x - drag.start.x, dy = w.y - drag.start.y
@@ -1351,10 +1392,12 @@ window.addEventListener('mouseup', e => {
   svg.classList.remove('panning')
   gUi.innerHTML = ''
   const w = toWorld(e.clientX, e.clientY)
-  if (d.kind === 'move' && !d.moved && d.only != null) {
+  if (d.kind === 'move' && !d.moved && d.onlyLabel != null) {
+    select([], d.onlyLabel)
+  } else if (d.kind === 'move' && !d.moved && d.only != null) {
     select([d.only])
   } else if (d.kind === 'move' && !d.moved && d.unselect != null) {
-    select([...selRooms].filter(id => id !== d.unselect))
+    select([...selRooms].filter(id => id !== d.unselect), null, selLabels)
   } else if (d.kind === 'mat') {
     if (d.moved && snapshot() !== d.before) { pushUndo(d.before); markDirty() }
     drawMaterials(); renderProps()
@@ -1365,7 +1408,10 @@ window.addEventListener('mouseup', e => {
     const x1 = Math.min(d.start.x, w.x), x2 = Math.max(d.start.x, w.x), y1 = Math.min(d.start.y, w.y), y2 = Math.max(d.start.y, w.y)
     if ((x2 - x1) * view.s < 3 && (y2 - y1) * view.s < 3) return
     const inBox = map.rooms.filter(r => r.z === floor && r.x >= x1 && r.x <= x2 && r.y >= y1 && r.y <= y2).map(r => r.id)
-    select(d.add ? [...selRooms, ...inBox] : inBox)
+    // place names whose corner is in the box come along too
+    const inBoxL = map.labels.map((l, i) => ({ l, i })).filter(({ l }) => (l.z ?? 0) === floor && l.x >= x1 && l.x <= x2 && l.y >= y1 && l.y <= y2).map(({ i }) => i)
+    if (!d.add && !inBox.length && inBoxL.length === 1) select([], inBoxL[0])
+    else select(d.add ? [...selRooms, ...inBox] : inBox, null, d.add ? [...selLabels, ...(selLabel != null ? [selLabel] : []), ...inBoxL] : inBoxL)
   } else if (d.kind === 'link') {
     const target = hitRoom(document.elementFromPoint(e.clientX, e.clientY))
     if (target != null && target !== d.from) {
@@ -1414,7 +1460,7 @@ window.addEventListener('keydown', e => {
   // Delete still deletes the selection from a box with nothing in it to
   // delete: an empty text box (a new room's Title has the cursor), a list or
   // a tick-box. Backspace only ever edits text.
-  if (e.key === 'Delete' && !hasTextToDelete(e.target) && (selRooms.size || selLabel != null || selMat != null)) {
+  if (e.key === 'Delete' && !hasTextToDelete(e.target) && (selRooms.size || selLabels.size || selLabel != null || selMat != null)) {
     e.preventDefault(); (e.target as HTMLElement | null)?.blur?.(); deleteSelection(); return
   }
   if (typing(e.target)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return }
@@ -1486,7 +1532,7 @@ function load(m: DaMapFile, path: string | null) {
   map = m
   filePath = path
   past = []; future = []
-  selRooms = new Set(); selLabel = null; selMat = null
+  selRooms = new Set(); selLabel = null; selLabels = new Set(); selMat = null
   extraFloors.clear()
   const fl = floors()
   floor = fl.includes(0) || !m.rooms.length ? 0 : m.rooms[0].z
