@@ -429,7 +429,8 @@ function rematch() {
       zone.id = 'm'
       const res = matchGenieToLich(new Map([['m', zone]]), lichDb)
       lichOf = new Map()
-      for (const [k, v] of res.lichOf) lichOf.set(Number(k.slice(k.lastIndexOf(':') + 1)), v)
+      // squares attached to another map match too (Lichborne walks to them with go2)
+      for (const m of [res.lichOf, res.stubLichOf]) for (const [k, v] of m) lichOf.set(Number(k.slice(k.lastIndexOf(':') + 1)), v)
     }
   } else { lichOf = new Map(); lichKey = '' }
   drawLich()
@@ -446,8 +447,10 @@ function drawLich() {
   // landed on top of the room below it. A stair marker (▲ ▼) keeps its half.
   let s = ''
   for (const r of map.rooms) {
-    if (r.z !== floor || r.linksTo) continue
+    if (r.z !== floor) continue
     const l = lichOf.get(r.id)
+    // an attached square with no Lich room is fine (it opens its map): no ⚠ for it
+    if (r.linksTo && l == null) continue
     const up = r.exits.some(e => e.exit === 'up' || (byId.get(e.to)?.z ?? floor) > floor)
     const down = r.exits.some(e => e.exit === 'down' || (byId.get(e.to)?.z ?? floor) < floor)
     const y = up && !down ? r.y + 2 : down && !up ? r.y - 2 : r.y
@@ -459,13 +462,14 @@ function drawLich() {
   gLich.innerHTML = s
 }
 function lichRoomText(r: DaMapRoom): string {
-  if (r.linksTo) return 'A square attached to another map isn\'t matched to a Lich room: it stands for the map it opens.'
   if (!lichDb) return lichNote
   if (r.lich != null && !lichDb.has(r.lich)) return `⚠ Lich's map has no room #${r.lich}. Check the number, or clear it to let Da'Maps match the room by itself.`
   const l = lichOf.get(r.id)
-  if (l == null) return '⚠ Not matched to a Lich room. Check that the title and description match the game exactly, or type the Lich room # above.'
+  if (l == null) return r.linksTo
+    ? 'Not matched to a Lich room. That\'s fine for a square attached to another map, but with a Lich room # Lichborne can also walk players to it (go2).'
+    : '⚠ Not matched to a Lich room. Check that the title and description match the game exactly, or type the Lich room # above.'
   const t = lichTitle(lichDb.get(l)!)
-  return `${r.lich ? 'Set by hand to' : 'Matched to'} Lich room #${l}${t ? `: ${t}` : ''}.`
+  return `${r.lich ? 'Set by hand to' : 'Matched to'} Lich room #${l}${t ? `: ${t}` : ''}.${r.linksTo ? ' Lichborne walks players to it with go2.' : ''}`
 }
 function lichMapText(): string {
   if (!lichDb) return lichNote
