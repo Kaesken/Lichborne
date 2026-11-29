@@ -164,6 +164,13 @@ function toWorld(clientX: number, clientY: number) {
   return { x: (clientX - r.left - view.tx) / view.s, y: (clientY - r.top - view.ty) / view.s }
 }
 const snapStep = () => Number(($('#snap') as HTMLSelectElement).value) || 0
+// the snap grid (5 to start with) is remembered between runs
+{
+  const sel = $('#snap') as HTMLSelectElement
+  const saved = localStorage.getItem('damaps-editor.snap')
+  if (saved !== null && [...sel.options].some(o => o.value === saved)) sel.value = saved
+  sel.addEventListener('change', () => localStorage.setItem('damaps-editor.snap', sel.value))
+}
 const snap = (v: number, free = false) => { const s = snapStep(); return free || !s ? Math.round(v) : Math.round(v / s) * s }
 function applyView() {
   gView.setAttribute('transform', `translate(${view.tx} ${view.ty}) scale(${view.s})`)
