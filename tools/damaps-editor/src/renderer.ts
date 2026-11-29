@@ -1382,6 +1382,17 @@ async function importGenie() {
     markDirty(true)
   } catch (err) { alert(`Couldn't read that Genie map:\n\n${(err as Error).message}`) }
 }
+/** A short note at the bottom middle of the window that fades away by itself. */
+let toastTimer = 0
+function toast(text: string, sub = '') {
+  const el = $('#toast')
+  el.replaceChildren(h('b', {}, text), ...(sub ? [h('span', {}, sub)] : []))
+  el.classList.remove('gone')
+  el.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { el.classList.add('gone') }, 2200)
+}
+
 async function save(saveAs: boolean): Promise<boolean> {
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   const suggested = (map.name || map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.damap'
@@ -1393,6 +1404,7 @@ async function save(saveAs: boolean): Promise<boolean> {
     await refreshMapIndex()
     const probs = checkDamap(map)
     status.textContent = probs.length ? `Saved. Worth a look: ${probs.join('; ')}` : `Saved ${p}`
+    toast(`✓ ${map.name || 'Map'} saved`, p.split(/[\\/]/).pop() ?? '')
     renderProps()
     return true
   } catch (err) { alert(`Couldn't save:\n\n${(err as Error).message}`); return false }
