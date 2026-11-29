@@ -34,10 +34,12 @@ rooms, using the Clip Studio brushes in `brushes/`:
   A map stores each placement in its `materials` list (item, centre, floor,
   scale, turn), `paint.ts` paints them into the picture, and `artStamp`
   counts them, so a moved tree makes the picture out of date. Lichborne never
-  reads the list: it only shows the finished picture. In the editor each one
-  is a box to drag, with corner handles to resize and a round one to turn;
-  the one being dragged is drawn live and left out of the picture until it's
-  let go.
+  reads the list: it only shows the finished picture. In the editor the
+  floor's paths and roofs are painted as two pictures, and each material is
+  shown as its own full-size image between them (under, trees, over), so it
+  stays sharp and moves without repainting anything. Over them all is a box
+  per material to drag, with corner handles to resize and a round one to
+  turn.
 - **👁 Preview** (View → Preview in Lichborne…) opens a window that runs
   Lichborne's own Da'Maps view (`DaMapsView`, unchanged) on the map being
   edited, unsaved changes and a freshly painted picture included, in Lichborne's

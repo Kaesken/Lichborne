@@ -110,7 +110,7 @@ label.check input { margin: 0; }
 
 /* placed materials (renderer.ts) — the picture shows them; these are the boxes to grab */
 .mat rect { fill: transparent; stroke: none; }
-.mat image { pointer-events: none; }
+#layer-mat-under, #layer-mat-trees, #layer-mat-over { pointer-events: none; }
 .mat.bare rect { stroke: var(--muted); stroke-width: .5; stroke-dasharray: 2 1.5; }
 #canvas.tool-select .mat { cursor: move; }
 #canvas:not(.tool-select) #layer-mats { pointer-events: none; }

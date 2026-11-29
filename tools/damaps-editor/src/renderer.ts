@@ -22,7 +22,7 @@ import {
 import { classifyMove } from '../../../src/renderer/components/panels/damaps/daMapsData'
 import { matchGenieToLich } from '../../../src/renderer/components/panels/damaps/build/genieMatch'
 import { lichTitle, type LichRoom } from '../../../src/renderer/components/panels/mapTypes'
-import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds, materialCorners } from './paint'
+import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds, floorHasPaths, floorHasRoofs } from './paint'
 import { MATERIALS, MATERIAL_PX, materialInfo } from './materials'
 import { readGenieXml } from '../../damaps/readGenieXml'
 
@@ -79,8 +79,6 @@ let selLabel: number | null = null
 let selMat: number | null = null
 /** a material picked in the Materials panel, waiting for a click on the map */
 let placing: string | null = null
-/** the material being dragged: left out of the painted picture and drawn live instead */
-let dragMat: number | null = null
 let past: string[] = []
 let future: string[] = []
 const view = { tx: 0, ty: 0, s: 3 }
@@ -103,6 +101,8 @@ const gLines = $<SVGGElement>('#layer-lines')
 const gRooms = $<SVGGElement>('#layer-rooms')
 const gLabels = $<SVGGElement>('#layer-labels')
 const gMats = $<SVGGElement>('#layer-mats')
+const gRoofs = $<SVGGElement>('#layer-roofs')
+const gMatImg = { under: $<SVGGElement>('#layer-mat-under'), trees: $<SVGGElement>('#layer-mat-trees'), over: $<SVGGElement>('#layer-mat-over') }
 const gMatSel = $<SVGGElement>('#layer-mat-sel')
 const gUi = $<SVGGElement>('#layer-ui')
 const props = $('#props')
@@ -231,28 +231,47 @@ function render() {
 }
 
 // ── Materials ───────────────────────────────────────────────────────────────
-// Pictures placed on the map (materials.ts): painted into the floor's picture
-// like the roads and roofs. Here each one is a box to click and drag; the one
-// being dragged is drawn live (and left out of the picture until it's let go).
-// With the picture off they show as dashed outlines so they can still be found.
+// Pictures placed on the map (materials.ts). The editor shows each one as its
+// own image at full sharpness, in its layer between the painted paths and
+// roofs (under / trees / over), so it moves instantly and nothing is repainted;
+// the saved picture and the Preview paint them in the same order. Over them
+// all sits a box per material to click and drag. With the picture off they
+// show as dashed outlines so they can still be found.
 
 const matSize = (t: DaMapMaterial) => {
   const info = materialInfo(t.item)
   const sc = t.scale ?? 1
   return info ? { w: info.w / MATERIAL_PX * sc, h: info.h / MATERIAL_PX * sc } : { w: 8, h: 8 }
 }
+const matTransform = (t: DaMapMaterial) => `translate(${t.x} ${t.y}) rotate(${t.rot ?? 0})`
+function matImageHtml(t: DaMapMaterial, i: number) {
+  const { w, h } = matSize(t)
+  return `<g data-mi="${i}" transform="${matTransform(t)}"><image href="materials/${t.item}.png" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" preserveAspectRatio="none"/></g>`
+}
+function matHitHtml(t: DaMapMaterial, i: number) {
+  const { w, h } = matSize(t)
+  return `<g class="mat${selMat === i ? ' sel' : ''}${artOn ? '' : ' bare'}" data-mat="${i}" transform="${matTransform(t)}">`
+    + `<title>${esc(materialInfo(t.item)?.name ?? t.item)}</title><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}"/></g>`
+}
 function drawMaterials() {
-  let out = ''
+  const img = { under: '', trees: '', over: '' }
+  let hits = ''
   ;(map.materials ?? []).forEach((t, i) => {
     if (t.z !== floor) return
-    const { w, h } = matSize(t)
-    const live = dragMat === i || !artOn || !brushes
-    out += `<g class="mat${selMat === i ? ' sel' : ''}${artOn ? '' : ' bare'}" data-mat="${i}" transform="translate(${t.x} ${t.y}) rotate(${t.rot ?? 0})">`
-      + `<title>${esc(materialInfo(t.item)?.name ?? t.item)}</title>`
-      + (live && (dragMat === i || artOn) ? `<image href="materials/${t.item}.png" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : '')
-      + `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}"/></g>`
+    const info = materialInfo(t.item)
+    if (artOn && info) img[info.layer] += matImageHtml(t, i)
+    hits += matHitHtml(t, i)
   })
-  gMats.innerHTML = out
+  for (const k of ['under', 'trees', 'over'] as const) gMatImg[k].innerHTML = img[k]
+  gMats.innerHTML = hits
+  drawMatHandles()
+}
+/** While one is dragged: move just its image and box (rebuilding them all would be slow with many trees). */
+function redrawMat(i: number) {
+  const t = map.materials![i]
+  const swap = (el: Element | null, html: string) => { if (el) el.outerHTML = html }
+  swap(document.querySelector(`[data-mi="${i}"]`), matImageHtml(t, i))
+  swap(gMats.querySelector(`[data-mat="${i}"]`), matHitHtml(t, i))
   drawMatHandles()
 }
 /** The selected material's outline, its four corner handles (resize) and the turn handle above it. */
@@ -302,7 +321,7 @@ function materialsPanel() {
     if (g.id === 'trees') (sec as HTMLDetailsElement).open = true
     const grid = h('div', { class: 'mat-grid' })
     for (const it of g.items) {
-      const b = h('button', { class: 'mat-pick', title: it.name }, h('img', { src: `materials/${it.id}.png`, alt: '' }), h('span', {}, it.name))
+      const b = h('button', { class: 'mat-pick', title: it.name }, h('img', { src: `materials/${it.id}.png`, alt: '', loading: 'lazy', decoding: 'async' }), h('span', {}, it.name))
       b.dataset.item = it.id
       b.onclick = () => setPlacing(placing === it.id ? null : it.id)
       grid.append(b)
@@ -474,6 +493,7 @@ async function sendPreview() {
     const handPainted = (map.art ?? []).filter(a => !a.stamp)
     const art: DaMapArt[] = [...handPainted]
     const pictures: { file: string; bytes: ArrayBuffer }[] = []
+    await brushes?.materialsLoaded
     if (brushes) for (const z of floors()) {
       if (!floorHasArt(map, z) || handPainted.some(a => a.z === z)) continue
       const bb = floorBounds(map, z)!
@@ -532,37 +552,51 @@ function roomIssueText(t: string): string {
 
 let brushes: Brushes | null = null
 let artOn = localStorage.getItem('damaps-editor.art') !== 'off'
-let artTimer = 0, artSeq = 0, artUrl: string | null = null
+let artTimer = 0, artSeq = 0, artKey = ''
+let artUrls: string[] = []
 loadBrushes().then(b => { brushes = b; scheduleArt(); drawMaterials() }).catch(err => { console.error(err); status.textContent = `The picture brushes didn't load: ${(err as Error).message}` })
 function scheduleArt() {
   clearTimeout(artTimer)
   artTimer = window.setTimeout(drawArt, 150)
 }
-function setArt(url: string | null, bb?: { x: number; y: number; w: number; h: number }) {
-  if (artUrl) URL.revokeObjectURL(artUrl)
-  artUrl = url
-  gArt.innerHTML = url && bb ? `<image href="${url}" x="${bb.x}" y="${bb.y}" width="${bb.w}" height="${bb.h}" preserveAspectRatio="none" style="pointer-events:none"/>` : ''
+type BB = { x: number; y: number; w: number; h: number }
+function setArt(paths: string | null, roofs: string | null, bb?: BB) {
+  for (const u of artUrls) URL.revokeObjectURL(u)
+  artUrls = [paths, roofs].filter((u): u is string => !!u)
+  const tag = (u: string | null) => u && bb ? `<image href="${u}" x="${bb.x}" y="${bb.y}" width="${bb.w}" height="${bb.h}" preserveAspectRatio="none" style="pointer-events:none"/>` : ''
+  gArt.innerHTML = tag(paths)
+  gRoofs.innerHTML = tag(roofs)
 }
+/** The floor's paths and roofs, as two pictures under and over the trees. Painted again only when they change. */
 async function drawArt() {
-  const seq = ++artSeq
   ;($('#art-toggle') as HTMLButtonElement).classList.toggle('on', artOn)
-  if (!artOn || !brushes || !floorHasArt(map, floor)) { setArt(null); return }
-  const bb = floorBounds(map, floor)!
+  // materials are shown as their own images, so moving one changes nothing here
+  const noMats = { ...map, materials: undefined }
+  const paths = floorHasPaths(map, floor), roofs = floorHasRoofs(map, floor)
+  const bb = floorBounds(noMats, floor)
+  const key = artOn && brushes && bb && (paths || roofs) ? `${floor}|${lightBg}|${artStamp(noMats, floor)}|${bb.x},${bb.y},${bb.w},${bb.h}` : ''
+  if (key === artKey) return
+  artKey = key
+  const seq = ++artSeq
+  if (!key) { setArt(null, null); return }
   // sharp when zoomed in on a small map, still quick on a big one
-  const scale = Math.min(6, 4000 / Math.max(bb.w, bb.h))
-  const img = await paintImage(floor, bb, scale, 'preview', dragMat ?? undefined)
-  if (seq !== artSeq || !img) return
-  setArt(URL.createObjectURL(img), bb)
+  const scale = Math.min(6, 4000 / Math.max(bb!.w, bb!.h))
+  const [p, r] = await Promise.all([
+    paths ? paintImage(floor, bb!, scale, 'preview', 'paths') : null,
+    roofs ? paintImage(floor, bb!, scale, 'preview', 'roofs') : null,
+  ])
+  if (seq !== artSeq) return
+  setArt(p && URL.createObjectURL(p), r && URL.createObjectURL(r), bb!)
 }
 /**
  * Paint a floor into an image: a WebP, transparent where nothing is drawn so
  * the map's own background shows through. It encodes in well under a second
  * and is about a tenth of a PNG's size for players to download.
  */
-function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save', skipMaterial?: number): Promise<Blob | null> {
+function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save', parts: 'all' | 'paths' | 'roofs' = 'all'): Promise<Blob | null> {
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(bb.w * scale)); c.height = Math.max(1, Math.round(bb.h * scale))
-  paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale, skipMaterial })
+  paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale, parts })
   // On the light background the preview is shown the way Lichborne shows it
   // on a light theme (LIGHT_PICTURE_FILTER, drawn once here, never a live
   // filter). The picture that's saved is always the plain one.
@@ -586,6 +620,8 @@ let lightBg = localStorage.getItem('damaps-editor.theme') === 'light'
 function applyTheme() {
   if (lightBg) document.documentElement.dataset.theme = 'light'
   else delete document.documentElement.dataset.theme
+  // the materials are shown as their own images: brighten them the way the painted picture is
+  for (const g of Object.values(gMatImg)) g.style.filter = lightBg ? LIGHT_PICTURE_FILTER : ''
   api.setLight(lightBg)
 }
 function toggleLight() {
@@ -599,6 +635,7 @@ applyTheme()
 
 function toggleArt() {
   artOn = !artOn
+  artKey = 'redo'
   localStorage.setItem('damaps-editor.art', artOn ? 'on' : 'off')
   scheduleArt()
   drawMaterials()
@@ -626,6 +663,7 @@ async function makePictures() {
   }
   const handPainted = (map.art ?? []).filter(a => !a.stamp && zs.includes(a.z))
   if (handPainted.length && !confirm(`${handPainted.map(a => `${floorName(a.z)} (${a.file})`).join(', ')} ${handPainted.length === 1 ? 'has a picture' : 'have pictures'} painted outside the editor. Replace ${handPainted.length === 1 ? 'it' : 'them'} with the editor's?`)) return
+  await brushes.materialsLoaded
   // pictures of floors this doesn't paint, and that were painted elsewhere, stay
   const made: DaMapArt[] = (map.art ?? []).filter(a => !a.stamp && !zs.includes(a.z))
   try {
@@ -1136,7 +1174,6 @@ window.addEventListener('mousemove', e => {
     if (!d.moved) {
       if (Math.hypot(w.x - d.start.x, w.y - d.start.y) * view.s < 3) return
       d.moved = true
-      dragMat = d.i; scheduleArt()       // the picture without it; it's drawn live meanwhile
     }
     if (d.how === 'move') {
       t.x = Math.round((o.x + w.x - d.start.x) * 2) / 2; t.y = Math.round((o.y + w.y - d.start.y) * 2) / 2
@@ -1151,7 +1188,7 @@ window.addEventListener('mousemove', e => {
       a = ((a % 360) + 360) % 360
       t.rot = a || undefined
     }
-    drawMaterials()
+    redrawMat(d.i)
   } else if (drag.kind === 'box') {
     const x = Math.min(drag.start.x, w.x), y = Math.min(drag.start.y, w.y)
     gUi.innerHTML = `<rect class="box" x="${x}" y="${y}" width="${Math.abs(w.x - drag.start.x)}" height="${Math.abs(w.y - drag.start.y)}"/>`
@@ -1174,7 +1211,6 @@ window.addEventListener('mouseup', e => {
   } else if (d.kind === 'move' && !d.moved && d.unselect != null) {
     select([...selRooms].filter(id => id !== d.unselect))
   } else if (d.kind === 'mat') {
-    if (dragMat != null) { dragMat = null; scheduleArt() }
     if (d.moved && snapshot() !== d.before) { pushUndo(d.before); markDirty() }
     drawMaterials(); renderProps()
   } else if ((d.kind === 'move' || d.kind === 'label') && d.moved) {

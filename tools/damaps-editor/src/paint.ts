@@ -32,6 +32,8 @@ export interface Brushes {
   bridgeStone: CanvasImageSource; roofTiles: CanvasImageSource; grain: CanvasImageSource
   /** the materials' images (materials.ts), by item id; one that failed to load is missing */
   materials: Map<string, HTMLImageElement>
+  /** settles when every material image has loaded (or failed): await it before painting a picture to keep */
+  materialsLoaded: Promise<void>
 }
 type Strip = 'road' | 'dirt' | 'bridge' | 'river'
 /** How wide each strip is, in map units (a room is 8). */
@@ -56,11 +58,12 @@ export async function loadBrushes(base = 'brushes/', materialBase = 'materials/'
   }
   const [road, dirt, bridge, river, bridgeStone, roofTiles, grain] = await Promise.all(
     ['road.png', 'dirt.png', 'bridge.png', 'river.png', 'bridge-stone.png', 'roof-tiles.png', 'grain.png'].map(img))
-  // the materials load alongside; one that won't load is left out (and not painted) rather than stopping the rest
+  // the materials load in the background, so the brushes (and the picture) don't wait for them;
+  // one that won't load is left out (and not painted) rather than stopping the rest
   const materials = new Map<string, HTMLImageElement>()
-  await Promise.all(MATERIALS.flatMap(g => g.items).map(it =>
-    load(`${materialBase}${it.id}.png`).then(i => { materials.set(it.id, i) }, err => console.error(err))))
-  return { road: upright(road), dirt: upright(dirt), bridge: upright(bridge), river: upright(river), bridgeStone, roofTiles, grain, materials }
+  const materialsLoaded = Promise.all(MATERIALS.flatMap(g => g.items).map(it =>
+    load(`${materialBase}${it.id}.png`).then(i => { materials.set(it.id, i) }, err => console.error(err)))).then(() => {})
+  return { road: upright(road), dirt: upright(dirt), bridge: upright(bridge), river: upright(river), bridgeStone, roofTiles, grain, materials, materialsLoaded }
 }
 
 const sizeOf = (s: CanvasImageSource) => {
@@ -72,6 +75,14 @@ const sizeOf = (s: CanvasImageSource) => {
 export function floorHasArt(m: DaMapFile, z: number): boolean {
   return m.rooms.some(r => r.z === z && (r.building || r.exits.some(e => e.surface)))
     || !!m.materials?.some(t => t.z === z && materialInfo(t.item))
+}
+
+/** Whether a floor has paths with a surface / roofs (the editor paints those as two pictures). */
+export function floorHasPaths(m: DaMapFile, z: number): boolean {
+  return m.rooms.some(r => r.z === z && r.exits.some(e => e.surface))
+}
+export function floorHasRoofs(m: DaMapFile, z: number): boolean {
+  return m.rooms.some(r => r.z === z && r.building)
 }
 
 /** A placed material's four corners, in map units (it can be turned). */
@@ -105,7 +116,8 @@ const px = (p: Paint, x: number, y: number): [number, number] => [(x - p.ox) * p
  * is drawn; `ground: true` fills the background (with a little grain) instead.
  */
 export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number, b: Brushes,
-  opts: { ox: number; oy: number; scale: number; ground?: boolean; skipMaterial?: number }) {
+  opts: { ox: number; oy: number; scale: number; ground?: boolean; parts?: 'all' | 'paths' | 'roofs' }) {
+  const parts = opts.parts ?? 'all'
   const p: Paint = { g, s: opts.scale, ox: opts.ox, oy: opts.oy }
   const { width: W, height: H } = g.canvas
   g.save()
@@ -125,10 +137,12 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
   const rooms = m.rooms.filter(r => r.z === z)
   const byId = new Map(rooms.map(r => [r.id, r]))
   const edges = surfaceEdges(rooms, byId)
-  const mats = (m.materials ?? []).map((t, i) => ({ t, i })).filter(({ t, i }) => t.z === z && i !== opts.skipMaterial)
-  const layer = (l: MaterialLayer) => { for (const { t } of mats) if (materialInfo(t.item)?.layer === l) material(p, b, t) }
+  // the editor paints paths and roofs as two pictures and shows the materials
+  // itself, between and over them, so they stay sharp and move instantly
+  const mats = parts === 'all' ? (m.materials ?? []).filter(t => t.z === z) : []
+  const layer = (l: MaterialLayer) => { for (const t of mats) if (materialInfo(t.item)?.layer === l) material(p, b, t) }
   layer('under')
-  for (const kind of ORDER) {
+  if (parts !== 'roofs') for (const kind of ORDER) {
     const mine = edges.filter(e => e.kind === kind)
     if (!mine.length) continue
     if (kind === 'bridge-stone') { for (const e of mine) stoneBridge(p, b, byId.get(e.a)!, byId.get(e.b)!); continue }
@@ -136,7 +150,7 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge')
   }
   layer('trees')
-  for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
+  if (parts !== 'paths') for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
   layer('over')
   g.restore()
 }
