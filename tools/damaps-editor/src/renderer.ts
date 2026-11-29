@@ -19,7 +19,7 @@ import {
   EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, checkDamapIssues, damapToZone, zoneToDamap, oppositeExit, directionBetween, artStamp,
   LIGHT_PICTURE_FILTER,
 } from '../../damaps/damapFormat'
-import { classifyMove } from '../../../src/renderer/components/panels/damaps/daMapsData'
+import { classifyMove, isIndoor } from '../../../src/renderer/components/panels/damaps/daMapsData'
 import { matchGenieToLich } from '../../../src/renderer/components/panels/damaps/build/genieMatch'
 import { lichTitle, type LichRoom } from '../../../src/renderer/components/panels/mapTypes'
 import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds, floorHasPaths, floorHasRoofs } from './paint'
@@ -485,6 +485,9 @@ function updateLichInfo() {
   if (line && one) line.textContent = lichRoomText(one)
   const box = document.getElementById('lich-input') as HTMLInputElement | null
   if (box && one) box.placeholder = lichOf.has(one.id) ? String(lichOf.get(one.id)) : ''
+  // the Automatic choice names what it follows, which can change once Lich's map has matched
+  const auto = document.querySelector('#inside-one option[value="auto"]') as HTMLOptionElement | null
+  if (auto && one) { const a = autoIndoor(one); auto.textContent = `Automatic: ${inOut(a.indoor)} (${a.from})` }
 }
 function toggleLichNumbers() {
   showLich = !showLich
@@ -1024,6 +1027,7 @@ function renderManyProps(rooms: DaMapRoom[]) {
   props.append(h('div', { class: 'row' }, one, none), h('div', { class: 'row' }, raise, lower))
   const levels = [...new Set(roofed.map(r => r.raised ?? 0))]
   if (roofed.length) props.append(h('p', { class: 'hint' }, levels.length === 1 ? (levels[0] ? `Roof raised ${levels[0]} storey${levels[0] === 1 ? '' : 's'}.` : 'Roof not raised.') : 'Their roofs are at different heights.'))
+  props.append(field('Indoor / Outdoor', insideSelect(rooms), 'Automatic uses Lich\'s map for a room Lich has, otherwise the roof'))
   props.append(h('h2', {}, 'Edit'))
   const link = h('button', {}, 'Link them in a row')
   link.title = 'Add exits both ways between each room and the next, in the order you selected them'
@@ -1035,6 +1039,32 @@ function renderManyProps(rooms: DaMapRoom[]) {
   ;(unlink as HTMLButtonElement).disabled = !pairs.length
   unlink.onclick = () => change(() => rooms.forEach(r => { r.exits = r.exits.filter(e => !ids.has(e.to) || e.to === r.id) }))
   props.append(h('div', { class: 'row' }, link, unlink, del))
+}
+
+/** What Da'Maps calls a room when nobody has set it: Lich's map for a room Lich has, else its roof. */
+function autoIndoor(r: DaMapRoom): { indoor: boolean; from: string } {
+  const l = r.lich ?? lichOf.get(r.id)
+  const lr = l != null ? lichDb?.get(l) : undefined
+  if (lr) return { indoor: isIndoor(lr), from: `Lich room #${l}` }
+  return { indoor: !!r.building, from: r.building ? 'it has a roof' : 'it has no roof' }
+}
+const inOut = (b: boolean) => b ? 'Indoor' : 'Outdoor'
+
+/** Indoor / Outdoor for one or more rooms: Automatic, or set by hand. */
+function insideSelect(rooms: DaMapRoom[]): HTMLSelectElement {
+  const sel = h('select') as HTMLSelectElement
+  const vals = new Set(rooms.map(r => r.indoor === undefined ? 'auto' : r.indoor ? 'in' : 'out'))
+  if (rooms.length === 1) {
+    const a = autoIndoor(rooms[0])
+    sel.append(new Option(`Automatic: ${inOut(a.indoor)} (${a.from})`, 'auto'))
+  } else sel.append(new Option('Automatic', 'auto'))
+  sel.append(new Option('Indoor', 'in'), new Option('Outdoor', 'out'))
+  if (vals.size > 1) { sel.append(new Option('(mixed)', '*')); sel.value = '*' } else sel.value = [...vals][0]
+  sel.onchange = () => {
+    if (sel.value === '*') return
+    change(() => rooms.forEach(r => { if (sel.value === 'auto') delete r.indoor; else r.indoor = sel.value === 'in' }))
+  }
+  return sel
 }
 
 function renderRoomProps(r: DaMapRoom) {
@@ -1057,6 +1087,8 @@ function renderRoomProps(r: DaMapRoom) {
   lichBox.placeholder = lichOf.has(r.id) ? String(lichOf.get(r.id)) : ''
   props.append(field('Lich room #', lichBox, 'Leave blank: Da\'Maps finds the Lich room by itself (its number shows here in grey). Only type a number if it picks the wrong one.'))
   props.append(h('p', { id: 'lich-room', class: 'hint' }, lichRoomText(r)))
+  const inside = insideSelect([r]); inside.id = 'inside-one'
+  props.append(field('Indoor / Outdoor', inside, 'What Lichborne shows in the Room panel. Automatic uses Lich\'s map for a room Lich has, otherwise the roof. Pick Indoor or Outdoor if that\'s wrong.'))
 
   props.append(h('h2', {}, 'Picture'))
   const bchk = h('input', { type: 'checkbox' }) as HTMLInputElement
