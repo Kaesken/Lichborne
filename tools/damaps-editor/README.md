@@ -35,7 +35,10 @@ rooms, using the Clip Studio brushes in `brushes/`:
   scale, turn), `paint.ts` paints them into the picture, and `artStamp`
   counts them, so a moved tree makes the picture out of date. Lichborne never
   reads the list: it only shows the finished picture. In the editor the
-  floor's paths and roofs are painted as two pictures, and each material is
+  floor's paths and roofs are painted as two canvases covering what's on
+  screen, at the screen's own resolution (so they're sharp at any zoom), and
+  painted again when the view settles; anything off screen is skipped, and a
+  straight run of road is drawn as one piece. Each material is
   shown as its own full-size image between them (under, trees, over), so it
   stays sharp and moves without repainting anything. Over them all is a box
   per material to drag, with corner handles to resize and a round one to

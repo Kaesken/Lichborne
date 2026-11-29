@@ -137,3 +137,7 @@ label.check input { margin: 0; }
 #toast.gone { opacity: 0; }
 #toast b { color: var(--ok); font-size: 14px; }
 #toast span { color: var(--muted); font-size: 12px; }
+
+/* the painted paths and roofs (renderer.ts drawArt): a canvas sized to its map area */
+#fo-paths, #fo-roofs { pointer-events: none; overflow: visible; }
+#cv-paths, #cv-roofs { display: block; width: 100%; height: 100%; }

@@ -98,12 +98,12 @@ async function refreshMapIndex() {
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as unknown as T
 const svg = $<SVGSVGElement>('#canvas')
 const gView = $<SVGGElement>('#view')
-const gArt = $<SVGGElement>('#layer-art')
+const foPaths = $<SVGForeignObjectElement>('#fo-paths'), cvPaths = $<HTMLCanvasElement>('#cv-paths')
+const foRoofs = $<SVGForeignObjectElement>('#fo-roofs'), cvRoofs = $<HTMLCanvasElement>('#cv-roofs')
 const gLines = $<SVGGElement>('#layer-lines')
 const gRooms = $<SVGGElement>('#layer-rooms')
 const gLabels = $<SVGGElement>('#layer-labels')
 const gMats = $<SVGGElement>('#layer-mats')
-const gRoofs = $<SVGGElement>('#layer-roofs')
 const gMatImg = { under: $<SVGGElement>('#layer-mat-under'), trees: $<SVGGElement>('#layer-mat-trees'), over: $<SVGGElement>('#layer-mat-over') }
 const gMatSel = $<SVGGElement>('#layer-mat-sel')
 const gUi = $<SVGGElement>('#layer-ui')
@@ -162,7 +162,11 @@ function toWorld(clientX: number, clientY: number) {
 }
 const snapStep = () => Number(($('#snap') as HTMLSelectElement).value) || 0
 const snap = (v: number, free = false) => { const s = snapStep(); return free || !s ? Math.round(v) : Math.round(v / s) * s }
-function applyView() { gView.setAttribute('transform', `translate(${view.tx} ${view.ty}) scale(${view.s})`) }
+function applyView() {
+  gView.setAttribute('transform', `translate(${view.tx} ${view.ty}) scale(${view.s})`)
+  // the picture is painted for what's on screen at this zoom: paint it again once the view settles
+  scheduleArt(140)
+}
 const nextId = () => map.rooms.reduce((m, r) => Math.max(m, r.id), 0) + 1
 
 function fit() {
@@ -554,41 +558,59 @@ function roomIssueText(t: string): string {
 
 let brushes: Brushes | null = null
 let artOn = localStorage.getItem('damaps-editor.art') !== 'off'
-let artTimer = 0, artSeq = 0, artKey = ''
-let artUrls: string[] = []
+let artTimer = 0, artKey = ''
 loadBrushes().then(b => { brushes = b; scheduleArt(); drawMaterials() }).catch(err => { console.error(err); status.textContent = `The picture brushes didn't load: ${(err as Error).message}` })
-function scheduleArt() {
+function scheduleArt(delay = 30) {
   clearTimeout(artTimer)
-  artTimer = window.setTimeout(drawArt, 150)
+  artTimer = window.setTimeout(drawArt, delay)
 }
 type BB = { x: number; y: number; w: number; h: number }
-function setArt(paths: string | null, roofs: string | null, bb?: BB) {
-  for (const u of artUrls) URL.revokeObjectURL(u)
-  artUrls = [paths, roofs].filter((u): u is string => !!u)
-  const tag = (u: string | null) => u && bb ? `<image href="${u}" x="${bb.x}" y="${bb.y}" width="${bb.w}" height="${bb.h}" preserveAspectRatio="none" style="pointer-events:none"/>` : ''
-  gArt.innerHTML = tag(paths)
-  gRoofs.innerHTML = tag(roofs)
+const scratch = document.createElement('canvas')
+/** Paint one part of the floor (paths or roofs) into a canvas covering `area` at `k` pixels per map unit. */
+function paintPart(cv: HTMLCanvasElement, fo: SVGForeignObjectElement, part: 'paths' | 'roofs' | null, area: BB, k: number) {
+  if (!part) { fo.setAttribute('width', '0'); fo.setAttribute('height', '0'); return }
+  const W = Math.max(1, Math.round(area.w * k)), H = Math.max(1, Math.round(area.h * k))
+  scratch.width = W; scratch.height = H
+  paintFloor(scratch.getContext('2d')!, map, floor, brushes!, { ox: area.x, oy: area.y, scale: k, parts: part })
+  cv.width = W; cv.height = H
+  const g = cv.getContext('2d')!
+  // on the light background, shown the way Lichborne shows a picture on a light theme
+  g.filter = lightBg ? LIGHT_PICTURE_FILTER : 'none'
+  g.drawImage(scratch, 0, 0)
+  fo.setAttribute('x', String(area.x)); fo.setAttribute('y', String(area.y))
+  fo.setAttribute('width', String(area.w)); fo.setAttribute('height', String(area.h))
 }
-/** The floor's paths and roofs, as two pictures under and over the trees. Painted again only when they change. */
-async function drawArt() {
+/**
+ * The floor's paths and roofs, as two pictures under and over the trees.
+ * Painted for the part of the map on screen (and a margin round it) at the
+ * screen's own resolution, so they're as sharp as the brushes at any zoom.
+ * Painted again when the paths or roofs change, or the view moves or zooms;
+ * moving a material repaints nothing (materials are their own images).
+ */
+function drawArt() {
   ;($('#art-toggle') as HTMLButtonElement).classList.toggle('on', artOn)
-  // materials are shown as their own images, so moving one changes nothing here
   const noMats = { ...map, materials: undefined }
   const paths = floorHasPaths(map, floor), roofs = floorHasRoofs(map, floor)
   const bb = floorBounds(noMats, floor)
-  const key = artOn && brushes && bb && (paths || roofs) ? `${floor}|${lightBg}|${artStamp(noMats, floor)}|${bb.x},${bb.y},${bb.w},${bb.h}` : ''
+  const rect = svg.getBoundingClientRect()
+  if (!artOn || !brushes || !bb || !(paths || roofs) || !rect.width) {
+    artKey = ''
+    paintPart(cvPaths, foPaths, null, bb ?? { x: 0, y: 0, w: 0, h: 0 }, 1); paintPart(cvRoofs, foRoofs, null, bb ?? { x: 0, y: 0, w: 0, h: 0 }, 1)
+    return
+  }
+  // what's on screen, plus a quarter screen round it so a short pan doesn't show an edge, cut to the floor
+  const vw = rect.width / view.s, vh = rect.height / view.s
+  const vx = -view.tx / view.s - vw / 4, vy = -view.ty / view.s - vh / 4
+  const x = Math.max(bb.x, vx), y = Math.max(bb.y, vy)
+  const area = { x, y, w: Math.min(bb.x + bb.w, vx + vw * 1.5) - x, h: Math.min(bb.y + bb.h, vy + vh * 1.5) - y }
+  if (area.w <= 0 || area.h <= 0) return
+  // the screen's pixels per map unit (no more than the brushes have), and never a canvas too big to make
+  const k = Math.min(view.s * (window.devicePixelRatio || 1), 32, 8192 / area.w, 8192 / area.h)
+  const key = `${floor}|${lightBg}|${artStamp(noMats, floor)}|${area.x},${area.y},${area.w},${area.h}|${k}`
   if (key === artKey) return
   artKey = key
-  const seq = ++artSeq
-  if (!key) { setArt(null, null); return }
-  // sharp when zoomed in on a small map, still quick on a big one
-  const scale = Math.min(6, 4000 / Math.max(bb!.w, bb!.h))
-  const [p, r] = await Promise.all([
-    paths ? paintImage(floor, bb!, scale, 'preview', 'paths') : null,
-    roofs ? paintImage(floor, bb!, scale, 'preview', 'roofs') : null,
-  ])
-  if (seq !== artSeq) return
-  setArt(p && URL.createObjectURL(p), r && URL.createObjectURL(r), bb!)
+  paintPart(cvPaths, foPaths, paths ? 'paths' : null, area, k)
+  paintPart(cvRoofs, foRoofs, roofs ? 'roofs' : null, area, k)
 }
 /**
  * Paint a floor into an image: a WebP, transparent where nothing is drawn so
@@ -630,14 +652,13 @@ function toggleLight() {
   lightBg = !lightBg
   localStorage.setItem('damaps-editor.theme', lightBg ? 'light' : 'dark')
   applyTheme()
-  scheduleArt()
+  drawArt()
   api.previewLight(lightBg)
 }
 applyTheme()
 
 function toggleArt() {
   artOn = !artOn
-  artKey = 'redo'
   localStorage.setItem('damaps-editor.art', artOn ? 'on' : 'off')
   scheduleArt()
   drawMaterials()
@@ -1439,6 +1460,7 @@ $('#floor-add').onclick = () => { const top = Math.max(...floors()); extraFloors
 $('#fit').onclick = () => { fit(); updateStatus() }
 $('#art-toggle').onclick = toggleArt
 $('#materials-btn').onclick = () => toggleMaterials()
+window.addEventListener('resize', () => scheduleArt(140))
 {
   const sel = $('#link-surface') as HTMLSelectElement
   sel.append(new Option('plain link', ''))

@@ -108,6 +108,14 @@ export function floorBounds(m: DaMapFile, z: number, margin = 30) {
 }
 
 interface Paint { g: CanvasRenderingContext2D; s: number; ox: number; oy: number }
+/** Whether anything drawn around these rooms (within `pad` map units) lands on the canvas.
+ *  The editor paints just the part of the map on screen, so most of a big map is skipped. */
+function onCanvas(p: Paint, rooms: { x: number; y: number }[], pad: number): boolean {
+  const x0 = p.ox - pad, y0 = p.oy - pad, x1 = p.ox + p.g.canvas.width / p.s + pad, y1 = p.oy + p.g.canvas.height / p.s + pad
+  let ax = Infinity, ay = Infinity, bx = -Infinity, by = -Infinity
+  for (const r of rooms) { if (r.x < ax) ax = r.x; if (r.x > bx) bx = r.x; if (r.y < ay) ay = r.y; if (r.y > by) by = r.y }
+  return bx >= x0 && ax <= x1 && by >= y0 && ay <= y1
+}
 const px = (p: Paint, x: number, y: number): [number, number] => [(x - p.ox) * p.s, (y - p.oy) * p.s]
 
 /**
@@ -266,6 +274,20 @@ function smooth(pts: { x: number; y: number }[], closed: boolean): { x: number; 
   return out
 }
 const mirror = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: 2 * b.x - a.x, y: 2 * b.y - a.y })
+/** Join the points along a straight run into one piece (a straight street is drawn as one long
+ *  piece instead of a sliver every half unit); curves keep every point. Looks the same, draws far less. */
+function straightRuns(pts: { x: number; y: number }[]) {
+  if (pts.length < 3) return pts
+  const out = [pts[0]]
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = out[out.length - 1], b = pts[i], c = pts[i + 1]
+    const a1 = Math.atan2(b.y - a.y, b.x - a.x), a2 = Math.atan2(c.y - b.y, c.x - b.x)
+    let d = Math.abs(a1 - a2); if (d > Math.PI) d = 2 * Math.PI - d
+    if (d > 0.02) out.push(b)
+  }
+  out.push(pts[pts.length - 1])
+  return out
+}
 function densify(pts: { x: number; y: number }[]) {
   const out: { x: number; y: number }[] = []
   for (let i = 1; i < pts.length; i++) {
@@ -282,8 +304,9 @@ function densify(pts: { x: number; y: number }[]) {
  * with the curve a sliver at a time.
  */
 function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean) {
+  if (!onCanvas(p, rooms, width + 4)) return
   const closed = rooms.length > 3 && rooms[0].id === rooms[rooms.length - 1].id
-  const pts = smooth(rooms.map(r => ({ x: r.x, y: r.y })), closed)
+  const pts = straightRuns(smooth(rooms.map(r => ({ x: r.x, y: r.y })), closed))
   const { w: iw, h: ih } = sizeOf(img)
   const unitsPerImg = width * ih / iw          // how long one copy of the image is, along the path
   const g = p.g
@@ -297,19 +320,24 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
     pts.forEach((q, i) => { const [x, y] = px(p, q.x, q.y); if (i) g.lineTo(x, y); else g.moveTo(x, y) })
     g.stroke(); g.restore()
   }
+  const pad = width
+  const cx0 = p.ox - pad, cy0 = p.oy - pad, cx1 = p.ox + g.canvas.width / p.s + pad, cy1 = p.oy + g.canvas.height / p.s + pad
   let along = 0
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i]
     const len = Math.hypot(b.x - a.x, b.y - a.y)
     if (len < 1e-6) continue
+    // a sliver off the canvas (the editor paints just what's on screen) is skipped, but still counts along the path
+    if (Math.max(a.x, b.x) < cx0 || Math.min(a.x, b.x) > cx1 || Math.max(a.y, b.y) < cy0 || Math.min(a.y, b.y) > cy1) { along += len; continue }
     const angle = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2
     // source rows for this sliver, wrapping round the image
     let v = (along / unitsPerImg % 1) * ih
     let left = len / unitsPerImg * ih
     let d = 0
     const [x0, y0] = px(p, a.x, a.y)
-    g.save()
-    g.translate(x0, y0); g.rotate(angle)
+    // set the turn directly (save/restore for every piece is most of the cost on a big map)
+    const ca = Math.cos(angle), sa = Math.sin(angle)
+    g.setTransform(ca, sa, -sa, ca, x0, y0)
     const scale = len * p.s / (len / unitsPerImg * ih)   // destination px per source row
     while (left > 1e-6) {
       const take = Math.min(left, ih - v)
@@ -317,13 +345,14 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
       g.drawImage(img, 0, v, iw, take, -width * p.s / 2, d * scale, width * p.s, take * scale + 0.75)
       d += take; left -= take; v = 0
     }
-    g.restore()
     along += len
   }
+  g.setTransform(1, 0, 0, 1, 0, 0)
 }
 
 /** A stone bridge: the bridge picture stretched along a straight link. */
 function stoneBridge(p: Paint, b: Brushes, r1: DaMapRoom, r2: DaMapRoom) {
+  if (!onCanvas(p, [r1, r2], 12)) return
   const { w: iw, h: ih } = sizeOf(b.bridgeStone)
   const len = Math.hypot(r2.x - r1.x, r2.y - r1.y)
   if (!len) return
@@ -388,6 +417,7 @@ const HALF = 9
  * hip lines out to the corners at its ends.
  */
 function roof(p: Paint, b: Brushes, rooms: DaMapRoom[]) {
+  if (!onCanvas(p, rooms, 16)) return
   const g = p.g
   const ids = new Set(rooms.map(r => r.id))
   const links: [DaMapRoom, DaMapRoom][] = []
