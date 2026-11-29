@@ -30,6 +30,7 @@
       </label>
       <button id="fit" title="Fit the map to the window (F)">⤢ Fit</button>
       <button id="art-toggle" title="Show the map's picture under the rooms (P): roads, paths, bridges and roofs, as players will see it">🖼 Picture</button>
+      <button id="materials-btn" title="Materials (M): trees, plazas, docks, ships, lakes and cemeteries to place on the map. They're painted into its picture.">🌳 Materials</button>
       <button id="preview" title="Preview: opens this map in a window the way Lichborne's Da'Maps shows it, in Lichborne's dark theme (or its light one with View → Light background). Unsaved changes included. Look only.">👁 Preview</button>
     </div>
     <div class="spacer"></div>
@@ -49,14 +50,17 @@
         <g id="view">
           <rect id="grid-bg" x="-100000" y="-100000" width="200000" height="200000" fill="url(#grid)"/>
           <g id="layer-art"></g>
+          <g id="layer-mats"></g>
           <g id="layer-lines"></g>
           <g id="layer-rooms"></g>
           <g id="layer-lich"></g>
           <g id="layer-labels"></g>
+          <g id="layer-mat-sel"></g>
           <g id="layer-ui"></g>
         </g>
       </svg>
       <div id="status"></div>
+      <div id="materials" hidden></div>
     </div>
     <aside id="props"></aside>
   </main>
@@ -82,6 +86,7 @@
       <li>A link can be drawn as a <b>Road</b>, <b>Dirt path</b>, <b>Bridge</b> (wood or stone) or <b>River</b>. Pick it in the <b>as</b> list before drawing links, or set it later: select two rooms (or a whole street) and choose <b>Path between them</b>, or use a room's <b>Path to #</b> lists in its Picture section. Linked rooms with the same surface become one smooth curve.</li>
       <li>Tick <b>Roof</b> on a room to put a roof on it. Linked rooms with a roof share <b>one roof</b> shaped to all of them. Select several rooms and click <b>Give them a roof</b> to do it at once.</li>
       <li>For an upper storey, tick <b>Raised roof</b> on its rooms. They get their own roof, drawn standing on top of the roof they join, and stay linked to it. To keep two linked roofs apart without raising one, unlink the rooms.</li>
+      <li><b>🌳 Materials</b> (M) opens pictures to place on the map: trees, plazas and market stalls, docks, ships and airships, lakes and ponds, and cemeteries. Click one, then click the map. With the Select tool, drag it to move it, drag a corner to resize it, and drag the round handle above it to turn it (Alt turns it freely). <b>[</b> and <b>]</b> turn the selected one, <b>Ctrl+D</b> copies it. Water, plazas, docks and cemeteries are painted under the roads; trees and stalls over them; ships and airships on top. To draw a selection box over a material, hold Shift.</li>
       <li><b>🖼 Picture</b> (P) shows the picture under the rooms while you work.</li>
       <li>Lines are coloured like Lichborne's: grey for compass moves (n, ne, e…), orange for a climb, and green for any other move (go, up, down, out, swim…). In a light background, climbs are blue. A <b>dashed</b> line is an exit that only goes one way.</li>
       <li><b>View → Light background</b> switches the editor to a light look. The picture is then shown brightened, the way Lichborne shows it on a light theme, but it's saved exactly as it is in the dark.</li>

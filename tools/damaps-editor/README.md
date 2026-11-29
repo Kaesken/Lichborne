@@ -26,6 +26,18 @@ rooms, using the Clip Studio brushes in `brushes/`:
   (`daMapsData.ts`): compass moves plain, climbs and every other move (go, up,
   out, swim…) in Lichborne's Classic / Classic Light `--map-arc-vertical` and
   `--map-arc-special` colours. A dashed line is a one-way exit.
+- **🌳 Materials** (M) places Kaesken's Clip Studio pictures on the map:
+  water, plazas and market stalls, docks, other (cemeteries), trees,
+  transportation. The images are in `materials/<group>/` (32 px per map unit,
+  like the brushes) and listed in `src/materials.ts`, which says where each
+  group is painted (under the roads, over them but under roofs, or on top).
+  A map stores each placement in its `materials` list (item, centre, floor,
+  scale, turn), `paint.ts` paints them into the picture, and `artStamp`
+  counts them, so a moved tree makes the picture out of date. Lichborne never
+  reads the list: it only shows the finished picture. In the editor each one
+  is a box to drag, with corner handles to resize and a round one to turn;
+  the one being dragged is drawn live and left out of the picture until it's
+  let go.
 - **👁 Preview** (View → Preview in Lichborne…) opens a window that runs
   Lichborne's own Da'Maps view (`DaMapsView`, unchanged) on the map being
   edited, unsaved changes and a freshly painted picture included, in Lichborne's

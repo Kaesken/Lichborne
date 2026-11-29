@@ -85,6 +85,20 @@ export interface DaMapArt {
   stamp?: string
 }
 
+/** A picture placed on the map (a tree, a plaza, a ship…) from the DaMaps
+ *  Editor's materials. It's painted into the floor's picture; Lichborne only
+ *  ever sees the painted picture, so the item names mean nothing to it.
+ *  x/y are its centre in map units, `scale` 1 is the image's own size (32 px
+ *  per map unit), `rot` is degrees clockwise. Later ones are painted on top. */
+export interface DaMapMaterial {
+  item:   string
+  x:      number
+  y:      number
+  z:      number
+  scale?: number
+  rot?:   number
+}
+
 export interface DaMapLabel {
   text: string
   x:    number
@@ -106,6 +120,8 @@ export interface DaMapFile {
   includes?: string[]
   rooms:   DaMapRoom[]
   labels:  DaMapLabel[]
+  /** pictures placed on the map from the editor's materials */
+  materials?: DaMapMaterial[]
   /** the floors' pictures, when they have been made */
   art?:    DaMapArt[]
 }
@@ -120,6 +136,7 @@ export function emptyDamap(name = 'New map'): DaMapFile {
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d)
 const COLOR_RE = /^#[0-9A-F]{6}$/i
+const MATERIAL_ITEM_RE = /^[a-z0-9-]+\/[a-z0-9-]+$/
 
 /** Read a .damap file's text. Throws with a plain sentence when it isn't one. */
 export function parseDamap(text: string): DaMapFile {
@@ -169,6 +186,20 @@ export function parseDamap(text: string): DaMapFile {
     const inc = o.includes.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim())
     if (inc.length) out.includes = inc
   }
+  if (Array.isArray(o.materials)) {
+    const mats = o.materials.map((m0): DaMapMaterial | null => {
+      const m = m0 as Record<string, unknown>
+      const item = str(m.item).trim()
+      if (!MATERIAL_ITEM_RE.test(item)) return null
+      const mat: DaMapMaterial = { item, x: num(m.x), y: num(m.y), z: Math.trunc(num(m.z)) }
+      const sc = num(m.scale, 1)
+      if (sc > 0 && sc !== 1) mat.scale = Math.min(20, Math.max(0.05, sc))
+      const rot = ((num(m.rot) % 360) + 360) % 360
+      if (rot) mat.rot = rot
+      return mat
+    }).filter((m): m is DaMapMaterial => !!m)
+    if (mats.length) out.materials = mats
+  }
   if (Array.isArray(o.art)) {
     const art = o.art.map((a0): DaMapArt | null => {
       const a = a0 as Record<string, unknown>
@@ -199,6 +230,9 @@ export function artStamp(m: DaMapFile, z: number): string {
     parts.push(`${r.id}@${r.x},${r.y}${r.building ? `#${r.building}${r.raised ? '^' : ''}` : ''}${surf ? `[${surf}]` : ''}`)
   }
   parts.sort()
+  // placed materials, in order (order is which is painted on top); none on the
+  // floor leaves the stamp as it was before materials existed
+  for (const mt of m.materials ?? []) if (mt.z === z) parts.push(`~${mt.item}@${mt.x},${mt.y}*${mt.scale ?? 1}r${mt.rot ?? 0}`)
   // FNV-1a, 32-bit, twice with different seeds: short, and stable everywhere
   let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995
   for (const ch of parts.join(';')) {
@@ -266,8 +300,9 @@ export function stringifyDamap(m: DaMapFile): string {
   // shows up as a one-line diff.
   const head = JSON.stringify({ format: clean.format, version: clean.version, id: clean.id, name: clean.name, file: clean.file, ...(m.includes?.length ? { includes: m.includes } : {}) }, null, 1).slice(0, -2)
   const list = (xs: unknown[]) => xs.length ? '[\n' + xs.map(x => '  ' + JSON.stringify(x)).join(',\n') + '\n ]' : '[]'
+  const mats = m.materials?.length ? `,\n "materials": ${list(m.materials.map(t => ({ item: t.item, x: t.x, y: t.y, z: t.z, ...(t.scale && t.scale !== 1 ? { scale: t.scale } : {}), ...(t.rot ? { rot: t.rot } : {}) })))}` : ''
   const art = m.art?.length ? `,\n "art": ${list(m.art.map(a => ({ z: a.z, file: a.file, x: a.x, y: a.y, scale: a.scale, width: a.width, height: a.height, ...(a.stamp ? { stamp: a.stamp } : {}) })))}` : ''
-  return `${head},\n "rooms": ${list(clean.rooms)},\n "labels": ${list(clean.labels)}${art}\n}\n`
+  return `${head},\n "rooms": ${list(clean.rooms)},\n "labels": ${list(clean.labels)}${mats}${art}\n}\n`
 }
 
 // ── Genie zone <-> .damap ───────────────────────────────────────────────────

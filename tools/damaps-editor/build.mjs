@@ -23,6 +23,8 @@ await build({ ...common, entryPoints: [path.join(src, 'preview-preload.ts')], ou
 for (const f of ['index.html', 'editor.css', 'preview.html']) fs.copyFileSync(path.join(src, f), path.join(dist, f))
 // the picture brushes (Kaesken's Clip Studio pack), loaded by paint.ts
 fs.cpSync(path.join(here, 'brushes'), path.join(dist, 'brushes'), { recursive: true })
+// the materials (trees, plazas, docks, ships, lakes, cemeteries; materials.ts lists them)
+fs.cpSync(path.join(here, 'materials'), path.join(dist, 'materials'), { recursive: true })
 // the window icon (the program's own comes from icon/icon.ico, set below)
 fs.copyFileSync(path.join(here, 'icon', 'icon.png'), path.join(dist, 'icon.png'))
 const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'))

@@ -12,11 +12,14 @@
 // editor's state; it only reads the map.
 //
 // The picture is transparent where nothing is drawn, so the map's own
-// background shows through it. Order, bottom to top: river, dirt paths, roads, bridges, roofs.
+// background shows through it. Order, bottom to top: materials that lie under
+// the roads (water, plazas, docks, cemeteries), river, dirt paths, roads,
+// bridges, trees and market stalls, roofs, then ships and airships.
 // Within a kind, short pieces go first, so a side street that ends in a main
 // road tucks under it rather than drawing across it.
 
-import { type DaMapFile, type DaMapRoom } from '../../damaps/damapFormat'
+import { type DaMapFile, type DaMapRoom, type DaMapMaterial } from '../../damaps/damapFormat'
+import { MATERIALS, MATERIAL_PX, materialInfo, type MaterialLayer } from './materials'
 
 /** The palette from the brush pack's palette.txt ("night town"). */
 const GROUND = '#0B0C0E'
@@ -27,6 +30,8 @@ const BRUSH_PX = 32                 // the brush images' pixels per map unit
 export interface Brushes {
   road: CanvasImageSource; dirt: CanvasImageSource; bridge: CanvasImageSource; river: CanvasImageSource
   bridgeStone: CanvasImageSource; roofTiles: CanvasImageSource; grain: CanvasImageSource
+  /** the materials' images (materials.ts), by item id; one that failed to load is missing */
+  materials: Map<string, HTMLImageElement>
 }
 type Strip = 'road' | 'dirt' | 'bridge' | 'river'
 /** How wide each strip is, in map units (a room is 8). */
@@ -34,12 +39,13 @@ const WIDTH: Record<Strip, number> = { river: 7, dirt: 7, road: 7, bridge: 7 }
 const ORDER: string[] = ['river', 'dirt', 'road', 'bridge', 'bridge-stone']
 
 /** Load the brush images (from the editor's brushes/ folder), turned so every strip runs top to bottom. */
-export async function loadBrushes(base = 'brushes/'): Promise<Brushes> {
-  const img = (f: string) => new Promise<HTMLImageElement>((ok, bad) => {
+export async function loadBrushes(base = 'brushes/', materialBase = 'materials/'): Promise<Brushes> {
+  const load = (url: string) => new Promise<HTMLImageElement>((ok, bad) => {
     const i = new Image()
-    i.onload = () => ok(i); i.onerror = () => bad(new Error(`brush ${f} didn't load`))
-    i.src = base + f
+    i.onload = () => ok(i); i.onerror = () => bad(new Error(`${url} didn't load`))
+    i.src = url
   })
+  const img = (f: string) => load(base + f)
   const upright = (i: HTMLImageElement): CanvasImageSource => {
     if (i.naturalHeight >= i.naturalWidth) return i
     const c = document.createElement('canvas')
@@ -50,7 +56,11 @@ export async function loadBrushes(base = 'brushes/'): Promise<Brushes> {
   }
   const [road, dirt, bridge, river, bridgeStone, roofTiles, grain] = await Promise.all(
     ['road.png', 'dirt.png', 'bridge.png', 'river.png', 'bridge-stone.png', 'roof-tiles.png', 'grain.png'].map(img))
-  return { road: upright(road), dirt: upright(dirt), bridge: upright(bridge), river: upright(river), bridgeStone, roofTiles, grain }
+  // the materials load alongside; one that won't load is left out (and not painted) rather than stopping the rest
+  const materials = new Map<string, HTMLImageElement>()
+  await Promise.all(MATERIALS.flatMap(g => g.items).map(it =>
+    load(`${materialBase}${it.id}.png`).then(i => { materials.set(it.id, i) }, err => console.error(err))))
+  return { road: upright(road), dirt: upright(dirt), bridge: upright(bridge), river: upright(river), bridgeStone, roofTiles, grain, materials }
 }
 
 const sizeOf = (s: CanvasImageSource) => {
@@ -61,6 +71,17 @@ const sizeOf = (s: CanvasImageSource) => {
 /** Whether a floor has anything to paint. */
 export function floorHasArt(m: DaMapFile, z: number): boolean {
   return m.rooms.some(r => r.z === z && (r.building || r.exits.some(e => e.surface)))
+    || !!m.materials?.some(t => t.z === z && materialInfo(t.item))
+}
+
+/** A placed material's four corners, in map units (it can be turned). */
+export function materialCorners(t: DaMapMaterial): { x: number; y: number }[] {
+  const info = materialInfo(t.item)
+  if (!info) return [{ x: t.x, y: t.y }]
+  const sc = t.scale ?? 1
+  const hw = info.w / MATERIAL_PX * sc / 2, hh = info.h / MATERIAL_PX * sc / 2
+  const a = (t.rot ?? 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([dx, dy]) => ({ x: t.x + dx * c - dy * s, y: t.y + dx * s + dy * c }))
 }
 
 /** The area a floor's picture covers, in map units: every room and place name, with a margin. */
@@ -68,6 +89,8 @@ export function floorBounds(m: DaMapFile, z: number, margin = 30) {
   const xs: number[] = [], ys: number[] = []
   for (const r of m.rooms) if (r.z === z) { xs.push(r.x); ys.push(r.y) }
   for (const l of m.labels) if (l.z === z) { xs.push(l.x); ys.push(l.y) }
+  // materials can reach past the rooms (a lake at the edge of town)
+  for (const t of m.materials ?? []) if (t.z === z) for (const c of materialCorners(t)) { xs.push(c.x - margin + 2); ys.push(c.y - margin + 2); xs.push(c.x + margin - 2); ys.push(c.y + margin - 2) }
   if (!xs.length) return null
   const x = Math.floor(Math.min(...xs) - margin), y = Math.floor(Math.min(...ys) - margin)
   return { x, y, w: Math.ceil(Math.max(...xs) + margin) - x, h: Math.ceil(Math.max(...ys) + margin) - y }
@@ -82,7 +105,7 @@ const px = (p: Paint, x: number, y: number): [number, number] => [(x - p.ox) * p
  * is drawn; `ground: true` fills the background (with a little grain) instead.
  */
 export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number, b: Brushes,
-  opts: { ox: number; oy: number; scale: number; ground?: boolean }) {
+  opts: { ox: number; oy: number; scale: number; ground?: boolean; skipMaterial?: number }) {
   const p: Paint = { g, s: opts.scale, ox: opts.ox, oy: opts.oy }
   const { width: W, height: H } = g.canvas
   g.save()
@@ -102,6 +125,9 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
   const rooms = m.rooms.filter(r => r.z === z)
   const byId = new Map(rooms.map(r => [r.id, r]))
   const edges = surfaceEdges(rooms, byId)
+  const mats = (m.materials ?? []).map((t, i) => ({ t, i })).filter(({ t, i }) => t.z === z && i !== opts.skipMaterial)
+  const layer = (l: MaterialLayer) => { for (const { t } of mats) if (materialInfo(t.item)?.layer === l) material(p, b, t) }
+  layer('under')
   for (const kind of ORDER) {
     const mine = edges.filter(e => e.kind === kind)
     if (!mine.length) continue
@@ -109,8 +135,23 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     const chains = chainsOf(mine, byId).sort((x, y) => chainLength(x, byId) - chainLength(y, byId))
     for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge')
   }
+  layer('trees')
   for (const bld of buildingsOf(rooms, byId)) roof(p, b, withRaisedAbove(bld, rooms, byId))
+  layer('over')
   g.restore()
+}
+
+/** One placed material: its image, centred on (x, y), scaled and turned. */
+function material(p: Paint, b: Brushes, t: DaMapMaterial) {
+  const im = b.materials.get(t.item), info = materialInfo(t.item)
+  if (!im || !info) return
+  const k = (t.scale ?? 1) / MATERIAL_PX * p.s
+  const [cx, cy] = px(p, t.x, t.y)
+  p.g.save()
+  p.g.translate(cx, cy)
+  if (t.rot) p.g.rotate(t.rot * Math.PI / 180)
+  p.g.drawImage(im, -info.w * k / 2, -info.h * k / 2, info.w * k, info.h * k)
+  p.g.restore()
 }
 
 // ── Paths ───────────────────────────────────────────────────────────────────

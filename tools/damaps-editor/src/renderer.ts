@@ -15,14 +15,15 @@
 
 import {
   type DaMapFile, type DaMapRoom, type DaMapExit,
-  type DaMapArt,
+  type DaMapArt, type DaMapMaterial,
   EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, checkDamapIssues, damapToZone, zoneToDamap, oppositeExit, directionBetween, artStamp,
   LIGHT_PICTURE_FILTER,
 } from '../../damaps/damapFormat'
 import { classifyMove } from '../../../src/renderer/components/panels/damaps/daMapsData'
 import { matchGenieToLich } from '../../../src/renderer/components/panels/damaps/build/genieMatch'
 import { lichTitle, type LichRoom } from '../../../src/renderer/components/panels/mapTypes'
-import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds } from './paint'
+import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds, materialCorners } from './paint'
+import { MATERIALS, MATERIAL_PX, materialInfo } from './materials'
 import { readGenieXml } from '../../damaps/readGenieXml'
 
 interface Api {
@@ -74,6 +75,12 @@ let floor = 0
 const extraFloors = new Set<number>()
 let selRooms = new Set<number>()
 let selLabel: number | null = null
+/** the placed material that's selected (an index into map.materials) */
+let selMat: number | null = null
+/** a material picked in the Materials panel, waiting for a click on the map */
+let placing: string | null = null
+/** the material being dragged: left out of the painted picture and drawn live instead */
+let dragMat: number | null = null
 let past: string[] = []
 let future: string[] = []
 const view = { tx: 0, ty: 0, s: 3 }
@@ -95,6 +102,8 @@ const gArt = $<SVGGElement>('#layer-art')
 const gLines = $<SVGGElement>('#layer-lines')
 const gRooms = $<SVGGElement>('#layer-rooms')
 const gLabels = $<SVGGElement>('#layer-labels')
+const gMats = $<SVGGElement>('#layer-mats')
+const gMatSel = $<SVGGElement>('#layer-mat-sel')
 const gUi = $<SVGGElement>('#layer-ui')
 const props = $('#props')
 const status = $('#status')
@@ -132,6 +141,7 @@ function restore(json: string) {
   const ids = new Set(map.rooms.map(r => r.id))
   selRooms = new Set([...selRooms].filter(id => ids.has(id)))
   if (selLabel != null && selLabel >= map.labels.length) selLabel = null
+  if (selMat != null && selMat >= (map.materials?.length ?? 0)) selMat = null
   markDirty()
   render(); renderProps()
 }
@@ -156,8 +166,9 @@ const nextId = () => map.rooms.reduce((m, r) => Math.max(m, r.id), 0) + 1
 function fit() {
   const rooms = map.rooms.filter(r => r.z === floor)
   const labels = map.labels.filter(l => l.z === floor)
-  const xs = [...rooms.map(r => r.x), ...labels.map(l => l.x)]
-  const ys = [...rooms.map(r => r.y), ...labels.map(l => l.y)]
+  const mats = (map.materials ?? []).filter(t => t.z === floor)
+  const xs = [...rooms.map(r => r.x), ...labels.map(l => l.x), ...mats.map(t => t.x)]
+  const ys = [...rooms.map(r => r.y), ...labels.map(l => l.y), ...mats.map(t => t.y)]
   const rect = svg.getBoundingClientRect()
   if (!xs.length || !rect.width) { view.s = 3; view.tx = rect.width / 2; view.ty = rect.height / 2; applyView(); return }
   const minX = Math.min(...xs) - 20, maxX = Math.max(...xs) + 20, minY = Math.min(...ys) - 20, maxY = Math.max(...ys) + 20
@@ -211,11 +222,128 @@ function render() {
     labels += `<g class="lbl${selLabel === i ? ' sel' : ''}" data-label="${i}"><text x="${l.x}" y="${l.y}" dominant-baseline="hanging" style="pointer-events:all;cursor:move">${esc(l.text || '(empty label)')}</text></g>`
   })
   gLabels.innerHTML = labels
+  drawMaterials()
   renderFloors()
   updateStatus()
   scheduleArt()
   drawLich()
   scheduleMatch()
+}
+
+// ── Materials ───────────────────────────────────────────────────────────────
+// Pictures placed on the map (materials.ts): painted into the floor's picture
+// like the roads and roofs. Here each one is a box to click and drag; the one
+// being dragged is drawn live (and left out of the picture until it's let go).
+// With the picture off they show as dashed outlines so they can still be found.
+
+const matSize = (t: DaMapMaterial) => {
+  const info = materialInfo(t.item)
+  const sc = t.scale ?? 1
+  return info ? { w: info.w / MATERIAL_PX * sc, h: info.h / MATERIAL_PX * sc } : { w: 8, h: 8 }
+}
+function drawMaterials() {
+  let out = ''
+  ;(map.materials ?? []).forEach((t, i) => {
+    if (t.z !== floor) return
+    const { w, h } = matSize(t)
+    const live = dragMat === i || !artOn || !brushes
+    out += `<g class="mat${selMat === i ? ' sel' : ''}${artOn ? '' : ' bare'}" data-mat="${i}" transform="translate(${t.x} ${t.y}) rotate(${t.rot ?? 0})">`
+      + `<title>${esc(materialInfo(t.item)?.name ?? t.item)}</title>`
+      + (live && (dragMat === i || artOn) ? `<image href="materials/${t.item}.png" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : '')
+      + `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}"/></g>`
+  })
+  gMats.innerHTML = out
+  drawMatHandles()
+}
+/** The selected material's outline, its four corner handles (resize) and the turn handle above it. */
+function drawMatHandles() {
+  const t = selMat != null ? map.materials?.[selMat] : undefined
+  if (!t || t.z !== floor) { gMatSel.innerHTML = ''; return }
+  const { w, h } = matSize(t)
+  const k = 1 / view.s            // one screen pixel, in map units
+  const hs = 7 * k, stalk = 18 * k
+  const corner = (x: number, y: number, c: string) => `<rect class="mh" data-handle="${c}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1.2 * k}"/>`
+  gMatSel.innerHTML = `<g transform="translate(${t.x} ${t.y}) rotate(${t.rot ?? 0})">`
+    + `<rect class="mo" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" style="stroke-width:${1.5 * k};stroke-dasharray:${5 * k} ${3 * k}"/>`
+    + `<line class="mo" x1="0" y1="${-h / 2}" x2="0" y2="${-h / 2 - stalk}" style="stroke-width:${1.2 * k}"/>`
+    + `<circle class="mh" data-handle="rot" cx="0" cy="${-h / 2 - stalk}" r="${hs * 0.62}" style="stroke-width:${1.2 * k}"><title>Drag to turn it (hold Alt to turn freely)</title></circle>`
+    + corner(-w / 2, -h / 2, 'nw') + corner(w / 2, -h / 2, 'ne') + corner(w / 2, h / 2, 'se') + corner(-w / 2, h / 2, 'sw')
+    + `</g>`
+}
+function hitMat(t: EventTarget | null): number | null {
+  const g = (t as Element | null)?.closest?.('[data-mat]')
+  return g ? Number(g.getAttribute('data-mat')) : null
+}
+function selectMat(i: number | null) {
+  selRooms = new Set(); selLabel = null; selMat = i
+  render(); renderProps()
+}
+function placeMaterial(item: string, x: number, y: number, keepPlacing: boolean) {
+  change(() => { (map.materials ??= []).push({ item, x: Math.round(x * 2) / 2, y: Math.round(y * 2) / 2, z: floor }) }, { props: false })
+  if (!keepPlacing) setPlacing(null)
+  selectMat(map.materials!.length - 1)
+}
+function setPlacing(item: string | null) {
+  placing = item
+  svg.classList.toggle('placing', !!item)
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#materials .mat-pick')) b.classList.toggle('on', b.dataset.item === item)
+  updateStatus()
+}
+function materialsPanel() {
+  const panel = $('#materials')
+  panel.replaceChildren()
+  const head = h('div', { class: 'mat-head' }, h('b', {}, 'Materials'))
+  const close = h('button', { class: 'small', title: 'Close the materials' }, '✕')
+  close.onclick = () => toggleMaterials(false)
+  head.append(close)
+  panel.append(head, h('p', { class: 'hint' }, 'Click one, then click the map to put it there. Shift-click the map to keep placing it. Esc stops.'))
+  for (const g of MATERIALS) {
+    const sec = h('details', {}, h('summary', {}, g.name))
+    if (g.id === 'trees') (sec as HTMLDetailsElement).open = true
+    const grid = h('div', { class: 'mat-grid' })
+    for (const it of g.items) {
+      const b = h('button', { class: 'mat-pick', title: it.name }, h('img', { src: `materials/${it.id}.png`, alt: '' }), h('span', {}, it.name))
+      b.dataset.item = it.id
+      b.onclick = () => setPlacing(placing === it.id ? null : it.id)
+      grid.append(b)
+    }
+    sec.append(grid)
+    panel.append(sec)
+  }
+}
+function toggleMaterials(on: boolean = $('#materials').hidden === true) {
+  $('#materials').hidden = !on
+  ;($('#materials-btn') as HTMLButtonElement).classList.toggle('on', on)
+  if (on && !$('#materials').childElementCount) materialsPanel()
+  if (!on) setPlacing(null)
+}
+function renderMatProps(i: number) {
+  const t = map.materials![i]
+  const info = materialInfo(t.item)
+  props.append(h('h2', {}, info ? `${info.group}: ${info.name}` : t.item))
+  if (!info) props.append(h('p', { class: 'warn' }, "This editor doesn't have this material, so it isn't painted. A newer editor may."))
+  props.append(field('Size %', numBox(Math.round((t.scale ?? 1) * 100), v => { const n = Math.min(2000, Math.max(5, v ?? 100)); t.scale = n === 100 ? undefined : n / 100 }), "100 is the picture's own size. Or drag a corner on the map."))
+  props.append(field('Turn °', numBox(Math.round(t.rot ?? 0), v => { const r = (((v ?? 0) % 360) + 360) % 360; t.rot = r || undefined }), 'Degrees clockwise. Or drag the round handle above it on the map (Alt turns it freely, otherwise in 15° steps).'))
+  props.append(field('X', numBox(t.x, v => { t.x = v! })))
+  props.append(field('Y', numBox(t.y, v => { t.y = v! })))
+  const turn = h('button', { title: 'Turn it a quarter turn clockwise (] turns 15°, [ turns back)' }, '↻ 90°')
+  turn.onclick = () => change(() => { t.rot = (((t.rot ?? 0) + 90) % 360) || undefined })
+  const front = h('button', { title: 'Paint it on top of the other materials of its kind' }, 'Bring to front')
+  front.onclick = () => moveMat(i, 'front')
+  const back = h('button', { title: 'Paint it underneath the other materials of its kind' }, 'Send to back')
+  back.onclick = () => moveMat(i, 'back')
+  const dup = h('button', { title: 'Make a copy beside it' }, 'Duplicate')
+  dup.onclick = () => { change(() => { map.materials!.push({ ...t, x: t.x + 10, y: t.y + 10 }) }, { props: false }); selectMat(map.materials!.length - 1) }
+  const del = h('button', { class: 'danger' }, 'Delete')
+  del.onclick = () => deleteSelection()
+  props.append(h('div', { class: 'row' }, turn, front, back), h('div', { class: 'row' }, dup, del))
+  props.append(h('p', { class: 'hint' }, info?.layer === 'under' ? 'Painted under roads, bridges and roofs.' : info?.layer === 'trees' ? 'Painted over roads and bridges, under roofs.' : 'Painted on top of everything.'))
+  props.append(h('p', { class: 'hint' }, 'Drag it to move it, a corner to resize it, the round handle to turn it. Arrow keys nudge it. It becomes part of the map\'s picture: make the picture again after changing it.'))
+}
+function moveMat(i: number, to: 'front' | 'back') {
+  const list = map.materials!
+  change(() => { const [t] = list.splice(i, 1); if (to === 'front') list.push(t); else list.unshift(t) }, { props: false })
+  selectMat(to === 'front' ? list.length - 1 : 0)
 }
 
 // ── Lich room numbers ───────────────────────────────────────────────────────
@@ -405,7 +533,7 @@ function roomIssueText(t: string): string {
 let brushes: Brushes | null = null
 let artOn = localStorage.getItem('damaps-editor.art') !== 'off'
 let artTimer = 0, artSeq = 0, artUrl: string | null = null
-loadBrushes().then(b => { brushes = b; scheduleArt() }).catch(err => { console.error(err); status.textContent = `The picture brushes didn't load: ${(err as Error).message}` })
+loadBrushes().then(b => { brushes = b; scheduleArt(); drawMaterials() }).catch(err => { console.error(err); status.textContent = `The picture brushes didn't load: ${(err as Error).message}` })
 function scheduleArt() {
   clearTimeout(artTimer)
   artTimer = window.setTimeout(drawArt, 150)
@@ -422,7 +550,7 @@ async function drawArt() {
   const bb = floorBounds(map, floor)!
   // sharp when zoomed in on a small map, still quick on a big one
   const scale = Math.min(6, 4000 / Math.max(bb.w, bb.h))
-  const img = await paintImage(floor, bb, scale, 'preview')
+  const img = await paintImage(floor, bb, scale, 'preview', dragMat ?? undefined)
   if (seq !== artSeq || !img) return
   setArt(URL.createObjectURL(img), bb)
 }
@@ -431,10 +559,10 @@ async function drawArt() {
  * the map's own background shows through. It encodes in well under a second
  * and is about a tenth of a PNG's size for players to download.
  */
-function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save'): Promise<Blob | null> {
+function paintImage(z: number, bb: { x: number; y: number; w: number; h: number }, scale: number, use: 'preview' | 'save', skipMaterial?: number): Promise<Blob | null> {
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(bb.w * scale)); c.height = Math.max(1, Math.round(bb.h * scale))
-  paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale })
+  paintFloor(c.getContext('2d')!, map, z, brushes!, { ox: bb.x, oy: bb.y, scale, skipMaterial })
   // On the light background the preview is shown the way Lichborne shows it
   // on a light theme (LIGHT_PICTURE_FILTER, drawn once here, never a live
   // filter). The picture that's saved is always the plain one.
@@ -473,6 +601,7 @@ function toggleArt() {
   artOn = !artOn
   localStorage.setItem('damaps-editor.art', artOn ? 'on' : 'off')
   scheduleArt()
+  drawMaterials()
 }
 
 /** How each floor's saved picture compares with the map now. */
@@ -490,7 +619,7 @@ const artStem = () => (map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*
 async function makePictures() {
   if (!brushes) { alert("The picture brushes haven't loaded."); return }
   const zs = floors().filter(z => floorHasArt(map, z))
-  if (!zs.length) { alert('Nothing to draw yet: give some links a surface (Road, Dirt path…) or give rooms a roof.'); return }
+  if (!zs.length) { alert('Nothing to draw yet: give some links a surface (Road, Dirt path…), give rooms a roof, or place some materials.'); return }
   if (!filePath || dirty) {
     if (!filePath) alert('Save the map first, so the pictures know where to go.')
     if (!(await save(false)) || !filePath) return
@@ -520,7 +649,7 @@ async function makePictures() {
 
 function floorName(z: number) { return z === 0 ? 'Ground floor' : z > 0 ? `Up ${z}` : `Down ${-z}` }
 function floors() {
-  return [...new Set([...map.rooms.map(r => r.z), ...map.labels.map(l => l.z), ...extraFloors, floor])].sort((a, b) => b - a)
+  return [...new Set([...map.rooms.map(r => r.z), ...map.labels.map(l => l.z), ...(map.materials ?? []).map(t => t.z), ...extraFloors, floor])].sort((a, b) => b - a)
 }
 function renderFloors() {
   const sel = $('#floor') as HTMLSelectElement
@@ -534,6 +663,7 @@ let pointerWorld = { x: 0, y: 0 }
 function updateStatus() {
   const n = map.rooms.filter(r => r.z === floor).length
   const s = selRooms.size ? ` · ${selRooms.size} selected` : ''
+  if (placing) { status.textContent = `Click the map to place ${materialInfo(placing)?.name ?? 'it'} (Shift-click to keep placing it). Esc stops.`; return }
   status.textContent = `${n} rooms on this floor · ${map.rooms.length} in all${s} · x ${Math.round(pointerWorld.x)}, y ${Math.round(pointerWorld.y)} · zoom ${Math.round(view.s * 100)}%`
 }
 
@@ -610,6 +740,7 @@ function renderProps() {
   props.replaceChildren()
   const rooms = [...selRooms].map(id => byId.get(id)).filter(Boolean) as DaMapRoom[]
   if (selLabel != null && map.labels[selLabel]) return renderLabelProps(selLabel)
+  if (selMat != null && map.materials?.[selMat]) return renderMatProps(selMat)
   if (rooms.length === 1) return renderRoomProps(rooms[0])
   if (rooms.length > 1) return renderManyProps(rooms)
   renderMapProps()
@@ -854,6 +985,7 @@ function addLink(a: DaMapRoom, b: DaMapRoom, oneWay: boolean) {
   if (!oneWay) add(b, a, oppositeExit(dir) ?? 'go')
 }
 function deleteSelection() {
+  if (selMat != null) { const i = selMat; selMat = null; change(() => { map.materials!.splice(i, 1); if (!map.materials!.length) delete map.materials }); return }
   if (selLabel != null) { const i = selLabel; selLabel = null; change(() => { map.labels.splice(i, 1) }); return }
   if (!selRooms.size) return
   const gone = new Set(selRooms)
@@ -864,6 +996,7 @@ function deleteSelection() {
   })
 }
 function nudge(dx: number, dy: number) {
+  if (selMat != null) { const t = map.materials![selMat]; change(() => { t.x += dx; t.y += dy }); return }
   if (selLabel != null) { const l = map.labels[selLabel]; change(() => { l.x += dx; l.y += dy }); return }
   if (!selRooms.size) return
   change(() => { for (const id of selRooms) { const r = byId.get(id)!; r.x += dx; r.y += dy } })
@@ -871,6 +1004,7 @@ function nudge(dx: number, dy: number) {
 function select(ids: Iterable<number>, label: number | null = null) {
   selRooms = new Set(ids)
   selLabel = label
+  selMat = null
   render(); renderProps()
 }
 
@@ -883,6 +1017,7 @@ type Drag =
   | { kind: 'label'; i: number; start: { x: number; y: number }; orig: { x: number; y: number }; before: string; moved: boolean }
   | { kind: 'box'; start: { x: number; y: number }; add: boolean }
   | { kind: 'link'; from: number }
+  | { kind: 'mat'; i: number; how: 'move' | 'scale' | 'rot'; start: { x: number; y: number }; orig: DaMapMaterial; before: string; moved: boolean }
 let drag: Drag | null = null
 let spaceDown = false
 
@@ -908,6 +1043,15 @@ svg.addEventListener('mousedown', e => {
   if (e.button !== 0) return
   const room = hitRoom(e.target)
   const label = hitLabel(e.target)
+  // a material picked in the Materials panel: this click puts it down
+  if (placing) { placeMaterial(placing, w.x, w.y, e.shiftKey); return }
+  // the selected material's handles sit on top of everything
+  const handle = (e.target as Element | null)?.closest?.('[data-handle]')?.getAttribute('data-handle')
+  if (handle && selMat != null && map.materials?.[selMat]) {
+    const t = map.materials[selMat]
+    drag = { kind: 'mat', i: selMat, how: handle === 'rot' ? 'rot' : 'scale', start: w, orig: { ...t }, before: snapshot(), moved: false }
+    return
+  }
 
   if (tool === 'link') {
     if (room != null) drag = { kind: 'link', from: room }
@@ -952,8 +1096,15 @@ svg.addEventListener('mousedown', e => {
     drag = { kind: 'move', start: w, orig, before: snapshot(), moved: false, unselect, only }
     return
   }
+  // a placed material (Select tool only; Shift-drag over one still draws a selection box)
+  const mat = tool === 'select' && !e.shiftKey ? hitMat(e.target) : null
+  if (mat != null) {
+    if (selMat !== mat) selectMat(mat)
+    drag = { kind: 'mat', i: mat, how: 'move', start: w, orig: { ...map.materials![mat] }, before: snapshot(), moved: false }
+    return
+  }
   drag = { kind: 'box', start: w, add: e.shiftKey || e.ctrlKey }
-  if (!drag.add && (selRooms.size || selLabel != null)) select([])
+  if (!drag.add && (selRooms.size || selLabel != null || selMat != null)) select([])
 })
 
 window.addEventListener('mousemove', e => {
@@ -980,6 +1131,27 @@ window.addEventListener('mousemove', e => {
     const l = map.labels[drag.i]
     l.x = snap(drag.orig.x + dx, e.altKey); l.y = snap(drag.orig.y + dy, e.altKey)
     render()
+  } else if (drag.kind === 'mat') {
+    const d = drag, t = map.materials![d.i], o = d.orig
+    if (!d.moved) {
+      if (Math.hypot(w.x - d.start.x, w.y - d.start.y) * view.s < 3) return
+      d.moved = true
+      dragMat = d.i; scheduleArt()       // the picture without it; it's drawn live meanwhile
+    }
+    if (d.how === 'move') {
+      t.x = Math.round((o.x + w.x - d.start.x) * 2) / 2; t.y = Math.round((o.y + w.y - d.start.y) * 2) / 2
+    } else if (d.how === 'scale') {
+      const r0 = Math.hypot(d.start.x - o.x, d.start.y - o.y) || 1
+      const sc = Math.min(20, Math.max(0.05, (o.scale ?? 1) * Math.hypot(w.x - o.x, w.y - o.y) / r0))
+      const r = Math.round(sc * 100) / 100
+      t.scale = r === 1 ? undefined : r
+    } else {
+      let a = Math.atan2(w.y - o.y, w.x - o.x) * 180 / Math.PI + 90
+      a = e.altKey ? Math.round(a) : Math.round(a / 15) * 15
+      a = ((a % 360) + 360) % 360
+      t.rot = a || undefined
+    }
+    drawMaterials()
   } else if (drag.kind === 'box') {
     const x = Math.min(drag.start.x, w.x), y = Math.min(drag.start.y, w.y)
     gUi.innerHTML = `<rect class="box" x="${x}" y="${y}" width="${Math.abs(w.x - drag.start.x)}" height="${Math.abs(w.y - drag.start.y)}"/>`
@@ -1001,6 +1173,10 @@ window.addEventListener('mouseup', e => {
     select([d.only])
   } else if (d.kind === 'move' && !d.moved && d.unselect != null) {
     select([...selRooms].filter(id => id !== d.unselect))
+  } else if (d.kind === 'mat') {
+    if (dragMat != null) { dragMat = null; scheduleArt() }
+    if (d.moved && snapshot() !== d.before) { pushUndo(d.before); markDirty() }
+    drawMaterials(); renderProps()
   } else if ((d.kind === 'move' || d.kind === 'label') && d.moved) {
     if (snapshot() !== d.before) { pushUndo(d.before); markDirty() }
     renderProps()
@@ -1031,13 +1207,14 @@ svg.addEventListener('wheel', e => {
   view.tx = px - (px - view.tx) * (s / view.s)
   view.ty = py - (py - view.ty) * (s / view.s)
   view.s = s
-  applyView(); updateStatus()
+  applyView(); updateStatus(); drawMatHandles()
 }, { passive: false })
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 
 function setTool(t: Tool) {
   tool = t
+  if (placing) setPlacing(null)
   for (const b of document.querySelectorAll<HTMLButtonElement>('#tools button')) b.classList.toggle('on', b.dataset.tool === t)
   svg.className.baseVal = `tool-${t}`
 }
@@ -1056,12 +1233,13 @@ window.addEventListener('keydown', e => {
   // Delete still deletes the selection from a box with nothing in it to
   // delete: an empty text box (a new room's Title has the cursor), a list or
   // a tick-box. Backspace only ever edits text.
-  if (e.key === 'Delete' && !hasTextToDelete(e.target) && (selRooms.size || selLabel != null)) {
+  if (e.key === 'Delete' && !hasTextToDelete(e.target) && (selRooms.size || selLabel != null || selMat != null)) {
     e.preventDefault(); (e.target as HTMLElement | null)?.blur?.(); deleteSelection(); return
   }
   if (typing(e.target)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return }
   if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
   if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
+  if (ctrl && e.key.toLowerCase() === 'd' && selMat != null) { e.preventDefault(); const t = map.materials![selMat]; change(() => { map.materials!.push({ ...t, x: t.x + 10, y: t.y + 10 }) }, { props: false }); selectMat(map.materials!.length - 1); return }
   if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); select(map.rooms.filter(r => r.z === floor).map(r => r.id)); return }
   if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); openMap(); return }
   if (ctrl && e.key.toLowerCase() === 'n') { e.preventDefault(); newMap(); return }
@@ -1076,7 +1254,11 @@ window.addEventListener('keydown', e => {
     case 'f': case 'F': fit(); updateStatus(); break
     case 'p': case 'P': toggleArt(); break
     case 'Delete': case 'Backspace': deleteSelection(); break
-    case 'Escape': select([]); break
+    case 'Escape': if (placing) setPlacing(null); else select([]); break
+    case '[': case ']':
+      if (selMat != null) { const t = map.materials![selMat]; change(() => { const r = ((((t.rot ?? 0) + (e.key === ']' ? 15 : -15)) % 360) + 360) % 360; t.rot = r || undefined }) }
+      break
+    case 'm': case 'M': toggleMaterials(); break
     case 'ArrowLeft': e.preventDefault(); nudge(-step, 0); break
     case 'ArrowRight': e.preventDefault(); nudge(step, 0); break
     case 'ArrowUp': e.preventDefault(); nudge(0, -step); break
@@ -1110,7 +1292,7 @@ function load(m: DaMapFile, path: string | null) {
   map = m
   filePath = path
   past = []; future = []
-  selRooms = new Set(); selLabel = null
+  selRooms = new Set(); selLabel = null; selMat = null
   extraFloors.clear()
   const fl = floors()
   floor = fl.includes(0) || !m.rooms.length ? 0 : m.rooms[0].z
@@ -1193,6 +1375,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#tools button')) b
 $('#floor-add').onclick = () => { const top = Math.max(...floors()); extraFloors.add(top + 1); floor = top + 1; select([]) }
 $('#fit').onclick = () => { fit(); updateStatus() }
 $('#art-toggle').onclick = toggleArt
+$('#materials-btn').onclick = () => toggleMaterials()
 {
   const sel = $('#link-surface') as HTMLSelectElement
   sel.append(new Option('plain link', ''))
