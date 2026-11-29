@@ -22,6 +22,7 @@ export const MATERIALS: MaterialGroup[] = [
     { id: 'water/pond-large', name: 'Large pond', w: 542, h: 446 },
     { id: 'water/pond-small', name: 'Small pond', w: 274, h: 236 },
     { id: 'water/pond-stone', name: 'Stone pond', w: 367, h: 370 },
+    { id: 'water/pool-soft', name: 'Soft pool', w: 462, h: 228 },
   ] },
   { id: 'plaza', name: 'Plaza', layer: 'under', items: [
     { id: 'plaza/cart-rust', name: 'Cart', w: 158, h: 84, layer: 'trees' },
