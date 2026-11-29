@@ -271,14 +271,20 @@ function unmatchedRooms(): number[] {
 }
 function drawLich() {
   if (!showLich || !lichDb) { gLich.innerHTML = ''; return }
+  // The number is drawn INSIDE its own room, so it can't be read as the
+  // neighbour's: rooms are often only 2 apart, and a number under a room
+  // landed on top of the room below it. A stair marker (▲ ▼) keeps its half.
   let s = ''
   for (const r of map.rooms) {
     if (r.z !== floor || r.linksTo) continue
     const l = lichOf.get(r.id)
+    const up = r.exits.some(e => e.exit === 'up' || (byId.get(e.to)?.z ?? floor) > floor)
+    const down = r.exits.some(e => e.exit === 'down' || (byId.get(e.to)?.z ?? floor) < floor)
+    const y = up && !down ? r.y + 2 : down && !up ? r.y - 2 : r.y
     if (l == null) {
-      s += `<rect class="nolich" x="${r.x - HALF - 1.4}" y="${r.y - HALF - 1.4}" width="${2 * HALF + 2.8}" height="${2 * HALF + 2.8}" rx="2"/>`
-        + `<text class="lichno none" x="${r.x}" y="${r.y + HALF + 1.6}">?</text>`
-    } else s += `<text class="lichno${r.lich ? ' set' : ''}" x="${r.x}" y="${r.y + HALF + 1.6}">${l}</text>`
+      s += `<rect class="nolich" x="${r.x - HALF - 0.6}" y="${r.y - HALF - 0.6}" width="${2 * HALF + 1.2}" height="${2 * HALF + 1.2}" rx="1.6"/>`
+        + `<text class="lichno none" x="${r.x}" y="${y}">?</text>`
+    } else s += `<text class="lichno${r.lich ? ' set' : ''}" x="${r.x}" y="${y}">${l}</text>`
   }
   gLich.innerHTML = s
 }
@@ -588,7 +594,7 @@ function renderMapProps() {
   choose.title = 'Where Lich is installed (the folder with lich.rbw in it), if it wasn\'t found by itself'
   choose.onclick = () => api.chooseLich()
   props.append(h('div', { class: 'row' }, unmatched, choose))
-  props.append(h('p', { class: 'hint' }, 'The number under each room is the Lich room Da\'Maps matches it to, worked out the same way Lichborne does it, from the room\'s title, description and exits. A ? means no match. View → Show Lich room numbers turns them off.'))
+  props.append(h('p', { class: 'hint' }, 'The number on each room is the Lich room Da\'Maps matches it to, worked out the same way Lichborne does it, from the room\'s title, description and exits. A ? means no match. View → Show Lich room numbers turns them off.'))
   props.append(h('h2', {}, 'Picture'))
   const zs = [...new Set([...floors(), ...(map.art ?? []).map(a => a.z)])].sort((a, b) => b - a)
   const shown = zs.filter(z => pictureState(z) !== 'none' || floorHasArt(map, z))

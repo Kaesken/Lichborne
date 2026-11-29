@@ -97,7 +97,7 @@ would need Windows tools for that), and the installer and uninstaller use it too
 
 ## Lich room numbers
 
-Under each room the editor shows the **Lich room** Da'Maps matches it to, worked
+On each room the editor shows the **Lich room** Da'Maps matches it to, worked
 out with Lichborne's own matcher from the room's title, description and exits.
 Matching looks at one map at a time, so the editor gets the same numbers
 Lichborne does with the same Lich map. A **?** with an amber outline means no
