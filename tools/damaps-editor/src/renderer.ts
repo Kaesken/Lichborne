@@ -1425,7 +1425,11 @@ async function save(saveAs: boolean): Promise<boolean> {
     await refreshMapIndex()
     const probs = checkDamap(map)
     status.textContent = probs.length ? `Saved. Worth a look: ${probs.join('; ')}` : `Saved ${p}`
-    toast(`✓ ${map.name || 'Map'} saved`, p.split(/[\\/]/).pop() ?? '')
+    // saving doesn't paint the picture: say so when it's missing or older than the map
+    const states = floors().filter(z => floorHasArt(map, z)).map(z => pictureState(z))
+    const note = states.some(st => st === 'none' || st === 'old') ? ' · picture not made yet: click 🖌 Make picture'
+      : states.includes('painted') ? ' · still using the hand-painted picture: 🖌 Make picture paints yours' : ''
+    toast(`✓ ${map.name || 'Map'} saved`, (p.split(/[\\/]/).pop() ?? '') + note)
     renderProps()
     return true
   } catch (err) { alert(`Couldn't save:\n\n${(err as Error).message}`); return false }
@@ -1437,6 +1441,7 @@ api.onMenu(async a => {
     case 'open': return openMap()
     case 'import': return importGenie()
     case 'save': return save(false)
+    case 'make-picture': return makePictures()
     case 'save-as': return save(true)
     case 'save-then-close': if (await save(false)) api.closeNow(); return
     case 'undo': return undo()
@@ -1460,6 +1465,7 @@ $('#floor-add').onclick = () => { const top = Math.max(...floors()); extraFloors
 $('#fit').onclick = () => { fit(); updateStatus() }
 $('#art-toggle').onclick = toggleArt
 $('#materials-btn').onclick = () => toggleMaterials()
+$('#make-picture').onclick = () => { makePictures() }
 window.addEventListener('resize', () => scheduleArt(140))
 {
   const sel = $('#link-surface') as HTMLSelectElement

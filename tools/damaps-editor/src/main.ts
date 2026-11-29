@@ -51,6 +51,7 @@ function menu() {
       { type: 'separator' },
       { label: 'Save', click: () => send('save') },
       { label: 'Save as…', click: () => send('save-as') },
+      { label: 'Make picture', click: () => send('make-picture') },
       { label: 'Show saved maps folder', click: () => shell.openPath(mapsFolder()) },
       { label: 'Choose Lich folder…', click: () => chooseLichFolder() },
       { type: 'separator' },
