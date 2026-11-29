@@ -2,7 +2,7 @@
 :root {
   --bg: #1b1d22; --panel: #23262d; --panel-2: #2b2f37; --border: #3a3f4a;
   --text: #e6e8eb; --muted: #9aa1ad; --accent: #d9a441; --accent-2: #f0c060;
-  --danger: #e06666; --room: #4a5160; --room-stroke: #c9ced8; --line: #8a93a3;
+  --danger: #e06666; --room: #4a5160; --room-stroke: #c9ced8; --line: #8a93a3; --line-climb: #c8905a; --line-go: #80b840;
   --sel: #4fb3ff; --font: "Segoe UI", system-ui, sans-serif;
   --grid: #2a2d34; --door: #ff79c6; --label: #f2e3b8; --warn: #f0b860; --ok: #7bc67b; --on-accent: #1b1d22;
 }
@@ -11,7 +11,7 @@
 :root[data-theme="light"] {
   --bg: #f7f5f0; --panel: #ecebe6; --panel-2: #ffffff; --border: #c9c6bd;
   --text: #22252b; --muted: #5f6672; --accent: #93630e; --accent-2: #7a5009;
-  --danger: #c03a3a; --room: #d9dde4; --room-stroke: #4c5566; --line: #6b7484;
+  --danger: #c03a3a; --room: #d9dde4; --room-stroke: #4c5566; --line: #6b7484; --line-climb: #3d4580; --line-go: #2a7a2a;
   --sel: #1f7fd1; --grid: #e2dfd6; --door: #c2338a; --label: #5a3d0c; --warn: #a8670d; --ok: #2e7d32; --on-accent: #ffffff;
 }
 * { box-sizing: border-box; }
@@ -49,6 +49,9 @@ main { flex: 1; display: flex; min-height: 0; }
 /* map drawing — sizes are in map units, the view scales them */
 .ln { stroke: var(--line); stroke-width: .8; fill: none; }
 .ln.oneway { stroke-dasharray: 2 1.5; }
+/* Lichborne's Classic / Classic Light map colours (--map-arc-vertical / -special) */
+.ln.climb { stroke: var(--line-climb); }
+.ln.go { stroke: var(--line-go); }
 .rm rect { fill: var(--room); stroke: var(--room-stroke); stroke-width: .7; }
 .rm.door rect { stroke: var(--door); stroke-dasharray: 1.5 1; }
 .rm.sel rect { stroke: var(--sel); stroke-width: 1.6; }

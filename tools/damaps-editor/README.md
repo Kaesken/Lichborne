@@ -22,6 +22,10 @@ rooms, using the Clip Studio brushes in `brushes/`:
   and stay linked to it. To keep two linked roofs apart otherwise, unlink them.
 - **🖼 Picture** (P) shows it under the rooms as you work.
 - **View → Light background** gives the editor a light look, for anyone who plays Lichborne in a light theme. The picture is then shown brightened, the way Lichborne brightens it (`LIGHT_PICTURE_FILTER` in `damapFormat.ts`, shared by both), but **Make picture** always saves the normal version.
+- **Lines are coloured by move**, with Lichborne's own `classifyMove`
+  (`daMapsData.ts`): compass moves plain, climbs and every other move (go, up,
+  out, swim…) in Lichborne's Classic / Classic Light `--map-arc-vertical` and
+  `--map-arc-special` colours. A dashed line is a one-way exit.
 - **👁 Preview** (View → Preview in Lichborne…) opens a window that runs
   Lichborne's own Da'Maps view (`DaMapsView`, unchanged) on the map being
   edited, unsaved changes and a freshly painted picture included, in Lichborne's

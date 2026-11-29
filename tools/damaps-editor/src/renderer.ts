@@ -19,6 +19,7 @@ import {
   EXIT_KINDS, SURFACES, emptyDamap, parseDamap, stringifyDamap, checkDamap, checkDamapIssues, damapToZone, zoneToDamap, oppositeExit, directionBetween, artStamp,
   LIGHT_PICTURE_FILTER,
 } from '../../damaps/damapFormat'
+import { classifyMove } from '../../../src/renderer/components/panels/damaps/daMapsData'
 import { matchGenieToLich } from '../../../src/renderer/components/panels/damaps/build/genieMatch'
 import { lichTitle, type LichRoom } from '../../../src/renderer/components/panels/mapTypes'
 import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds } from './paint'
@@ -173,7 +174,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 function render() {
   byId = new Map(map.rooms.map(r => [r.id, r]))
   const here = map.rooms.filter(r => r.z === floor)
-  // lines: one per pair of rooms; dashed when only one way
+  // lines: one per pair of rooms; dashed when only one way, and coloured by
+  // the move the way Lichborne colours them (classifyMove): compass moves
+  // plain, climbs and every other move (go, up, out, swim…) in their own colour
   const seen = new Set<string>()
   let lines = ''
   for (const r of here) for (const e of r.exits) {
@@ -184,7 +187,8 @@ function render() {
     if (seen.has(key)) continue
     seen.add(key)
     const back = t.exits.some(x => x.to === r.id && !x.hidden)
-    lines += `<line class="ln${back ? '' : ' oneway'}" x1="${r.x}" y1="${r.y}" x2="${t.x}" y2="${t.y}"/>`
+    const cat = classifyMove(e.move || e.exit)
+    lines += `<line class="ln${back ? '' : ' oneway'}${cat === 'cardinal' ? '' : ' ' + cat}" x1="${r.x}" y1="${r.y}" x2="${t.x}" y2="${t.y}"/>`
   }
   gLines.innerHTML = lines
   let rooms = ''
