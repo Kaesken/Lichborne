@@ -15,9 +15,9 @@ rooms, using the Clip Studio brushes in `brushes/`:
   afterwards: select rooms and choose **Path between them**, or pick it next to
   each neighbour in a room's panel. Linked rooms with the same surface become
   one smooth curve; where roads meet, the straightest pair carries on through.
-  Roads and dirt paths go straight along north/south/east/west legs and turn
-  at a sharp corner where two such legs meet; they still curve anywhere a
-  leg runs at an angle. Rivers always curve. Bridges go straight from room to
+  Roads and dirt paths keep every north/south/east/west leg dead straight and
+  turn at a sharp corner where two such legs meet; a leg at an angle curves,
+  leaving and joining the straight legs beside it in their direction. Rivers always curve. Bridges go straight from room to
   room and turn at an angle.
 - **Roofs.** Tick **Roof** on a room (or select several and click **Give them a
   roof**). Linked rooms with a roof share one roof shaped to all of them, with

@@ -316,34 +316,48 @@ function cornerAt(a: Pt, b: Pt, c: Pt) {
 }
 
 /**
- * The line a road follows: where two north/south/east/west legs meet, it turns at an angle
- * (those points go in `corners`); everywhere else it curves through the rooms as before.
+ * The line a road follows. A north/south/east/west leg is always dead straight, and two such
+ * legs meet at a sharp corner (those points go in `corners`). A leg at an angle curves, leaving
+ * and joining any straight leg beside it in that leg's own direction. A road with no straight
+ * legs curves through its rooms exactly as before.
  */
 function mixedPath(rooms: Pt[], closed: boolean, corners: Set<Pt>): Pt[] {
-  const n = rooms.length
-  let list = rooms
-  if (closed) {
-    // a loop: start it at a corner, so it can be cut there like an open road
-    const ring = rooms.slice(0, n - 1), m = ring.length
-    const k = ring.findIndex((_, j) => cornerAt(ring[(j - 1 + m) % m], ring[j], ring[(j + 1) % m]))
-    if (k < 0) return straightRuns(smooth(rooms, true))
-    list = [...ring.slice(k), ...ring.slice(0, k), ring[k]]
+  const segs = rooms.length - 1
+  const isAxial = Array.from({ length: segs }, (_, i) => axial(rooms[i], rooms[i + 1]))
+  if (!isAxial.some(Boolean)) return straightRuns(smooth(rooms, closed))
+  const unit = (a: Pt, b: Pt) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d } }
+  const seg = (i: number) => (closed ? (i + segs) % segs : i)
+  const has = (i: number) => closed || (i >= 0 && i < segs)
+  // the direction the road has as it passes room j
+  const tangent = (j: number): Pt => {
+    const inn = seg(j - 1), out = seg(j)
+    if (has(j - 1) && isAxial[inn]) return unit(rooms[inn], rooms[inn + 1])
+    if (has(j) && isAxial[out]) return unit(rooms[out], rooms[out + 1])
+    if (!has(j - 1)) return unit(rooms[j], rooms[j + 1])
+    if (!has(j)) return unit(rooms[j - 1], rooms[j])
+    return unit(rooms[inn], rooms[out + 1])
   }
-  // cut at every corner and curve each piece on its own
-  const cuts = [0]
-  for (let j = 1; j < list.length - 1; j++) if (cornerAt(list[j - 1], list[j], list[j + 1])) cuts.push(j)
-  cuts.push(list.length - 1)
-  if (cuts.length === 2 && !closed) return straightRuns(smooth(list, false))
-  const out: Pt[] = []
-  for (let c = 1; c < cuts.length; c++) {
-    const part = list.slice(cuts[c - 1], cuts[c] + 1)
-    const curve = straightRuns(smooth(part, false))
-    // the piece's last point is the corner (or the end); the next piece starts on it
-    for (let i = c === 1 ? 0 : 1; i < curve.length; i++) out.push(curve[i])
-    if (c < cuts.length - 1 || closed) corners.add(out[out.length - 1])
+  const out: Pt[] = [rooms[0]]
+  for (let i = 0; i < segs; i++) {
+    const a = rooms[i], b = rooms[i + 1]
+    if (!isAxial[i]) {
+      // a curve that leaves a along a's direction and arrives at b along b's
+      const d = Math.hypot(b.x - a.x, b.y - a.y) / 3, ta = tangent(i), tb = tangent(i + 1)
+      const c1 = { x: a.x + ta.x * d, y: a.y + ta.y * d }, c2 = { x: b.x - tb.x * d, y: b.y - tb.y * d }
+      const n = Math.max(2, Math.ceil(d * 3 / 0.5))
+      for (let k = 1; k < n; k++) {
+        const t = k / n, u = 1 - t
+        out.push({ x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y })
+      }
+    }
+    out.push(b)
+    // two straight legs that change direction here meet at a corner
+    const nx = seg(i + 1)
+    if (isAxial[i] && has(i + 1) && isAxial[nx] && cornerAt(a, b, rooms[nx + 1])) corners.add(b)
   }
-  if (closed) corners.add(out[0])
-  return out
+  // a loop's first room is its last one too
+  if (closed && corners.has(out[out.length - 1])) corners.add(out[0])
+  return straightRuns(out)
 }
 
 function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom[], shadow: boolean, mode: 'straight' | 'curve' | 'mixed' = 'curve') {

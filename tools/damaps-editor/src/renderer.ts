@@ -1593,5 +1593,5 @@ refreshMapIndex().then(() => { render(); renderProps() })
 api.setMenuCheck('lich-numbers', showLich)
 loadLich()
 load(emptyDamap(), null)
-setTool('room')
+setTool('select')
 $('#help').hidden = false
