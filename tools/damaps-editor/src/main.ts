@@ -38,7 +38,7 @@ function createWindow() {
     if (choice === 1) { closing = true; win!.close(); return }
     win!.webContents.send('menu', 'save-then-close')
   })
-  win.on('closed', () => { win = null })
+  win.on('closed', () => { win = null; if (preview && !preview.isDestroyed()) preview.close() })
 }
 
 function menu() {
@@ -67,6 +67,7 @@ function menu() {
       { label: 'Fit map to window   (F)', click: () => send('fit') },
       { id: 'light', label: 'Light background', type: 'checkbox', click: () => send('light') },
       { id: 'lich-numbers', label: 'Show Lich room numbers', type: 'checkbox', checked: true, click: () => send('lich-numbers') },
+      { label: 'Preview in Lichborne…', click: () => openPreview() },
       { type: 'separator' },
       { role: 'togglefullscreen' },
       { role: 'toggleDevTools' },
@@ -279,6 +280,77 @@ ipcMain.handle('show-art', (_e, mapPath: string) => {
   fs.mkdirSync(dir, { recursive: true })
   return shell.openPath(dir)
 })
+// ── Preview ─────────────────────────────────────────────────────────────────
+// A window running Lichborne's own Da'Maps view on the map being edited
+// (preview.tsx). The editor sends the map and freshly painted pictures here;
+// the preview's window.api.daMaps* calls (preview-preload.ts) read them back.
+
+interface PreviewData { text: string; pictures: Map<string, Buffer>; mapPath: string | null; light: boolean; anchor: number | null; name: string; stamp: number }
+let preview: BrowserWindow | null = null
+let pv: PreviewData | null = null
+let pvWaiters: (() => void)[] = []
+const pvInfo = () => pv && { light: pv.light, anchor: pv.anchor, name: pv.name }
+const pvStatus = () => ({ dir: '', installed: !!pv, commit: null, installedAt: pv?.stamp ?? null, maps: pv ? 1 : null })
+/** Waits for the editor's next map (at most 60 seconds: a huge map takes a while to paint). */
+const nextPreview = () => new Promise<void>(ok => { pvWaiters.push(ok); setTimeout(ok, 60000) })
+function openPreview() {
+  if (preview && !preview.isDestroyed()) { preview.focus(); send('preview'); return }
+  pv = null
+  preview = new BrowserWindow({
+    width: 1200, height: 800, minWidth: 600, minHeight: 400, title: 'Preview',
+    backgroundColor: '#1b1d22', icon: path.join(__dirname, 'icon.png'), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preview-preload.js'), contextIsolation: true, sandbox: false, spellcheck: false },
+  })
+  preview.setMenu(null)
+  preview.loadFile(path.join(__dirname, 'preview.html'))
+  preview.on('closed', () => { preview = null; pv = null })
+  send('preview')
+}
+ipcMain.on('open-preview', () => openPreview())
+ipcMain.handle('pv-data', (_e, d: { text: string; pictures: { file: string; bytes: ArrayBuffer }[]; mapPath: string | null; light: boolean; anchor: number | null; name: string }) => {
+  if (!preview || preview.isDestroyed()) return false
+  pv = { text: d.text, pictures: new Map(d.pictures.map(p => [p.file, Buffer.from(p.bytes)])), mapPath: d.mapPath, light: d.light, anchor: d.anchor, name: d.name, stamp: Date.now() }
+  const w = pvWaiters; pvWaiters = []; w.forEach(f => f())
+  preview.webContents.send('pv-updated', pvStatus())
+  preview.webContents.send('pv-info', pvInfo())
+  return true
+})
+// the editor's light background changed: just the theme, no new pictures
+ipcMain.on('pv-light', (_e, on: boolean) => {
+  if (!pv || !preview || preview.isDestroyed()) return
+  pv.light = on
+  preview.webContents.send('pv-info', pvInfo())
+})
+ipcMain.handle('pv-status', async () => { if (!pv) await nextPreview(); return pvStatus() })
+ipcMain.handle('pv-read', async () => { if (!pv) await nextPreview(); return { status: pvStatus(), files: pv ? [{ name: 'preview.damap', text: pv.text }] : [] } })
+ipcMain.handle('pv-info', () => pvInfo())
+ipcMain.handle('pv-art', (_e, file: string) => {
+  const fresh = pv?.pictures.get(file)
+  if (fresh) return new Uint8Array(fresh)
+  // a picture painted outside the editor: the one saved beside the map
+  if (!pv?.mapPath || !/^[^\\/:*?"<>|]+\.(png|webp|jpe?g)$/i.test(file)) return null
+  try { return new Uint8Array(fs.readFileSync(path.join(artFolder(pv.mapPath), file))) } catch { /* not on this computer */ }
+  // not saved beside the map (the Crossing's lives in the Da-Maps repository): fetch it like Lichborne does
+  return officialArt(file)
+})
+const officialArtCache = new Map<string, Promise<Uint8Array | null>>()
+function officialArt(file: string): Promise<Uint8Array | null> {
+  let p = officialArtCache.get(file)
+  if (!p) {
+    p = net.fetch(`https://raw.githubusercontent.com/Kaesken/Da-Maps/main/art/${encodeURIComponent(file)}`)
+      .then(async r => r.ok ? new Uint8Array(await r.arrayBuffer()) : null, () => null)
+      .then(b => { if (!b) officialArtCache.delete(file); return b })
+    officialArtCache.set(file, p)
+  }
+  return p
+}
+ipcMain.handle('pv-refresh', async () => {
+  const wait = nextPreview()
+  send('preview')
+  await wait
+  return { ok: !!pv, status: pvStatus(), ...(pv ? {} : { error: 'the editor didn\'t send the map' }) }
+})
+
 ipcMain.on('dirty', (_e, d: boolean) => { dirty = d })
 ipcMain.on('menu-check', (_e, id: string, on: boolean) => {
   const item = Menu.getApplicationMenu()?.getMenuItemById(id)

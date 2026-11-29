@@ -17,7 +17,10 @@ const common = { bundle: true, logLevel: 'error', minifySyntax: true }
 await build({ ...common, entryPoints: [path.join(src, 'main.ts')], outfile: path.join(dist, 'main.js'), platform: 'node', format: 'cjs', external: ['electron'], target: 'node24' })
 await build({ ...common, entryPoints: [path.join(src, 'preload.ts')], outfile: path.join(dist, 'preload.js'), platform: 'node', format: 'cjs', external: ['electron'], target: 'node24' })
 await build({ ...common, entryPoints: [path.join(src, 'renderer.ts')], outfile: path.join(dist, 'renderer.js'), platform: 'browser', format: 'iife', target: 'chrome140' })
-for (const f of ['index.html', 'editor.css']) fs.copyFileSync(path.join(src, f), path.join(dist, f))
+// the Preview window: Lichborne's own Da'Maps view (React) and its stylesheets, as preview.js + preview.css
+await build({ ...common, entryPoints: [path.join(src, 'preview.tsx')], outfile: path.join(dist, 'preview.js'), platform: 'browser', format: 'iife', target: 'chrome140', jsx: 'automatic', loader: { '.css': 'css' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true })
+await build({ ...common, entryPoints: [path.join(src, 'preview-preload.ts')], outfile: path.join(dist, 'preview-preload.js'), platform: 'node', format: 'cjs', external: ['electron'], target: 'node24' })
+for (const f of ['index.html', 'editor.css', 'preview.html']) fs.copyFileSync(path.join(src, f), path.join(dist, f))
 // the picture brushes (Kaesken's Clip Studio pack), loaded by paint.ts
 fs.cpSync(path.join(here, 'brushes'), path.join(dist, 'brushes'), { recursive: true })
 // the window icon (the program's own comes from icon/icon.ico, set below)

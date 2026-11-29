@@ -22,6 +22,16 @@ rooms, using the Clip Studio brushes in `brushes/`:
   and stay linked to it. To keep two linked roofs apart otherwise, unlink them.
 - **🖼 Picture** (P) shows it under the rooms as you work.
 - **View → Light background** gives the editor a light look, for anyone who plays Lichborne in a light theme. The picture is then shown brightened, the way Lichborne brightens it (`LIGHT_PICTURE_FILTER` in `damapFormat.ts`, shared by both), but **Make picture** always saves the normal version.
+- **👁 Preview** (View → Preview in Lichborne…) opens a window that runs
+  Lichborne's own Da'Maps view (`DaMapsView`, unchanged) on the map being
+  edited, unsaved changes and a freshly painted picture included, in Lichborne's
+  Classic dark or Classic Light theme to match the editor's background. It's a
+  look only: commands go nowhere. `preview-preload.ts` answers the view's
+  `daMaps*` calls with what the editor sent (`pv-data` in main), and the view's
+  **Update** button asks the editor for the map again. It opens on a room
+  matched to Lich; a map with none is opened through Global, the way a player
+  would. A picture that isn't beside the map is fetched from the Da-Maps
+  repository's `art/`, as Lichborne does.
 - **Make picture** (in the map's panel) saves a WebP per floor in an `art`
   folder beside your maps (the repository's `art/` when the map is in `maps/`)
   and records it in the map. The panel says when a picture is older than the

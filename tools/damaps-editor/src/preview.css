@@ -1,0 +1,8 @@
+/* The preview window: Lichborne's Da'Maps view filling the window, under a one-line note. */
+#root { height: 100%; }
+.pv { display: flex; flex-direction: column; height: 100%; background: var(--bg-app); color: var(--text-primary); }
+.pv-bar { flex: none; padding: 6px 12px; font: 12px/1.4 system-ui, sans-serif; color: var(--text-secondary); background: var(--bg-raised); border-bottom: 1px solid var(--border-subtle); }
+.pv-bar b { color: var(--text-primary); }
+.pv-map { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; --game-font-size: 13px; }
+.pv-map > * { flex: 1; min-height: 0; }
+.pv-note { padding: 24px; font: 14px/1.5 system-ui, sans-serif; color: var(--text-secondary, #aaa); background: var(--bg-app, #1b1d22); height: 100%; }

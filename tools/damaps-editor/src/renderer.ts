@@ -37,6 +37,9 @@ interface Api {
   setMenuCheck(id: string, on: boolean): void
   lichMap(): Promise<{ file: string; text: string } | { missing: 'lich' | 'map'; looked: string[] }>
   chooseLich(): void
+  openPreview(): void
+  previewLight(on: boolean): void
+  sendPreview(d: { text: string; pictures: { file: string; bytes: ArrayBuffer }[]; mapPath: string | null; light: boolean; anchor: number | null; name: string }): Promise<boolean>
   getLatest(): void
   onStatus(fn: (text: string) => void): void
   onMapsUpdated(fn: (u: { written: string[]; renamed: [string, string][] }) => void): void
@@ -323,6 +326,46 @@ function toggleLichNumbers() {
   drawLich()
 }
 
+// ── Preview ─────────────────────────────────────────────────────────────────
+// The map as it is now (unsaved changes too) for the Preview window, which
+// shows it with Lichborne's own Da'Maps view. Every floor with paths or roofs
+// is painted fresh, the way Make picture would; a picture painted outside the
+// editor is read from the art folder. Nothing is saved.
+
+let previewSeq = 0, previewBusy = false
+async function sendPreview() {
+  if (previewBusy) return
+  previewBusy = true
+  try {
+    status.textContent = 'Preparing the preview…'
+    const seq = ++previewSeq
+    const handPainted = (map.art ?? []).filter(a => !a.stamp)
+    const art: DaMapArt[] = [...handPainted]
+    const pictures: { file: string; bytes: ArrayBuffer }[] = []
+    if (brushes) for (const z of floors()) {
+      if (!floorHasArt(map, z) || handPainted.some(a => a.z === z)) continue
+      const bb = floorBounds(map, z)!
+      const scale = Math.min(3, 12000 / Math.max(bb.w, bb.h))
+      const img = await paintImage(z, bb, scale, 'save')
+      if (!img) continue
+      const file = `preview-${seq}@${z}.webp`
+      pictures.push({ file, bytes: await img.arrayBuffer() })
+      art.push({ z, file, x: bb.x, y: bb.y, scale, width: Math.round(bb.w * scale), height: Math.round(bb.h * scale), stamp: artStamp(map, z) })
+    }
+    // the room the preview opens on: the selected one, else one on this floor near the middle of the view
+    const rect = svg.getBoundingClientRect()
+    const mid = { x: (rect.width / 2 - view.tx) / view.s, y: (rect.height / 2 - view.ty) / view.s }
+    const sel = selRooms.size ? lichOf.get([...selRooms][0]) : undefined
+    const near = map.rooms.filter(r => r.z === floor && lichOf.has(r.id))
+      .sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))[0]
+    const anchor = sel ?? (near ? lichOf.get(near.id)! : [...lichOf.values()][0] ?? null)
+    await api.sendPreview({ text: stringifyDamap({ ...map, art }), pictures, mapPath: filePath, light: lightBg, anchor, name: map.name })
+    updateStatus()
+  } catch (err) {
+    status.textContent = `Couldn't prepare the preview: ${(err as Error).message}`
+  } finally { previewBusy = false }
+}
+
 /** Select rooms and bring them into view, going to their floor if none are on this one. */
 function showRooms(ids: number[]) {
   const rooms = ids.map(id => byId.get(id)).filter((r): r is DaMapRoom => !!r)
@@ -418,6 +461,7 @@ function toggleLight() {
   localStorage.setItem('damaps-editor.theme', lightBg ? 'light' : 'dark')
   applyTheme()
   scheduleArt()
+  api.previewLight(lightBg)
 }
 applyTheme()
 
@@ -1134,6 +1178,7 @@ api.onMenu(async a => {
     case 'light': return toggleLight()
     case 'lich-numbers': return toggleLichNumbers()
     case 'lich-reload': return loadLich()
+    case 'preview': return sendPreview()
   }
 })
 
@@ -1156,6 +1201,7 @@ $('#redo').onclick = redo
 $('#save').onclick = () => save(false)
 $('#help-close').onclick = () => { $('#help').hidden = true }
 $('#latest').onclick = () => api.getLatest()
+$('#preview').onclick = () => api.openPreview()
 api.onStatus(t => { if (t) status.textContent = t; else updateStatus() })
 // The open map was among those just updated from GitHub: reload it, unless
 // there are unsaved changes (then say so and leave them alone).
