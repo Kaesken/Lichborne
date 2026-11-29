@@ -228,7 +228,7 @@ function render() {
   let labels = ''
   map.labels.forEach((l, i) => {
     if (l.z !== floor) return
-    labels += `<g class="lbl${selLabel === i ? ' sel' : ''}" data-label="${i}"><text x="${l.x + 1}" y="${l.y + 1}" dominant-baseline="text-before-edge" style="pointer-events:all;cursor:move">${esc(l.text || '(empty label)')}</text></g>`
+    labels += `<g class="lbl${selLabel === i ? ' sel' : ''}" data-label="${i}"><text x="${l.x}" y="${l.y}" dominant-baseline="hanging" style="pointer-events:all;cursor:move">${esc(l.text || '(empty label)')}</text></g>`
   })
   gLabels.innerHTML = labels
   drawMaterials()

@@ -857,11 +857,10 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         fill="var(--map-text-muted, #999)" pointerEvents="none"
         style={{ fontFamily: 'var(--font-mono, monospace)' }}>{r.label}</text>
     ))
-    // Genie maps: the place names their makers set down.
+    // The place names a map's maker set down, drawn the way the DaMaps Editor draws them
+    // (5 units, semibold, outlined against the map), so a name placed there sits the same here.
     const texts = (area.texts ?? []).map((t, i) => (
-      <text key={`t${i}`} x={t.x + 1} y={t.y + 1} fontSize={LABEL_FONT} fontStyle="italic"
-        dominantBaseline="text-before-edge" fill="var(--map-text-muted, #999)" pointerEvents="none"
-        style={{ fontFamily: 'var(--font-mono, monospace)' }}>{t.text}</text>
+      <text key={`t${i}`} x={t.x} y={t.y} className="damaps-place" dominantBaseline="hanging" pointerEvents="none">{t.text}</text>
     ))
     return [...texts, ...roomLabels, ...area.buildings
       .filter(b => b.name && b.showLabel)

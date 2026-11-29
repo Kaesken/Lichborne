@@ -67,9 +67,7 @@ p.issue { display: flex; align-items: center; justify-content: space-between; ga
 button.small { padding: 1px 8px; font-size: 11px; }
 .rm text, .lbl text { fill: var(--text); font: 5px var(--font); pointer-events: none; }
 .rm text { fill: var(--muted); }
-/* drawn exactly as Da'Maps draws them in Lichborne (DaMapsView: 9 units, italic, monospace,
-   one unit in from the point), so a label that fits here fits there */
-.lbl text { font: italic 9px monospace; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 1.2px; }
+.lbl text { font-weight: 600; fill: var(--label); paint-order: stroke; stroke: var(--bg); stroke-width: 1.2px; }
 .lbl.sel text { fill: var(--sel); }
 .rubber { stroke: var(--sel); stroke-width: 1; stroke-dasharray: 2 1.5; fill: none; }
 .box { fill: color-mix(in srgb, var(--sel) 12%, transparent); stroke: var(--sel); stroke-width: .6; }

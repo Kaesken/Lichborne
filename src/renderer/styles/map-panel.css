@@ -2082,3 +2082,15 @@
 .map-panel--large {
   flex: 1;
 }
+
+/* Da'Maps place names: the DaMaps Editor's look (5 map units, semibold, outlined against
+   the map) so a name placed in the editor sits and fits the same here. A warm tint of the
+   map text keeps the editor's cream on dark themes and turns brown on light ones. */
+.damaps-place {
+  font: 600 5px "Segoe UI", system-ui, sans-serif;
+  fill: color-mix(in srgb, #ecd29a 60%, var(--map-text, #ccc));
+  paint-order: stroke;
+  stroke: var(--map-bg, #000);
+  stroke-width: 1.2px;
+  stroke-linejoin: round;
+}
