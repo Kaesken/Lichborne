@@ -561,6 +561,18 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
   useEffect(() => {
     if (mode === 'local' && followPlayer && hereRoom && fittedFor.current === area?.image) centerOn(hereRoom)
   }, [hereRoom?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // When you move, the map comes back to you (Kaesken): follow switches on again, so a pan
+  // or zoom only lasts until your next step. Browsing another map stays put until you move.
+  const stepKey = `${roomId ?? ''}|${roomTitle ?? ''}`
+  const lastStep = useRef(stepKey)
+  useEffect(() => {
+    if (lastStep.current === stepKey) return
+    lastStep.current = stepKey
+    if (mode !== 'local' || !hereImage) return
+    setFollowPlayer(true)
+    if (hereImage !== areaImage) setAreaImage(hereImage)
+    else if (hereRoom) centerOn(hereRoom)
+  }, [stepKey, hereImage, hereRoom]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Finding you on a "?" square ───────────────────────────────────────────
   // Lich's map has no entry for these rooms, so `currentRoom` is empty there.
