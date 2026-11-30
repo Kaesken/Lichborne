@@ -25,11 +25,13 @@ import { lichTitle, type LichRoom } from '../../../src/renderer/components/panel
 import { type Brushes, loadBrushes, paintFloor, floorHasArt, floorBounds, floorHasPaths, floorHasRoofs } from './paint'
 import { MATERIALS, MATERIAL_PX, materialInfo } from './materials'
 import { readGenieXml } from '../../damaps/readGenieXml'
+import { damapToGenieXml } from './genieXml'
 
 interface Api {
   open(): Promise<{ path: string; text: string } | null>
   importGenie(): Promise<{ name: string; text: string } | null>
   save(path: string | null, text: string, suggested: string): Promise<string | null>
+  saveGenie(text: string, suggested: string): Promise<string | null>
   confirm(msg: string, detail: string): Promise<number>
   setDirty(d: boolean): void
   setTitle(t: string): void
@@ -1696,6 +1698,15 @@ function uniqueLinkKey(own: string | null) {
   map.file = k
 }
 
+/** File → Save as Genie map: the map alone as a Genie client .xml (no pictures). */
+async function saveGenie() {
+  try {
+    const suggested = /\.xml$/i.test(map.file) ? map.file : `${artStem()}.xml`
+    const p = await api.saveGenie(damapToGenieXml(map), suggested)
+    if (p) toast('Saved as a Genie map', p.split(/[\\/]/).pop() ?? '')
+  } catch (err) { alert(`Couldn't save the Genie map: ${(err as Error).message}`) }
+}
+
 async function save(saveAs: boolean): Promise<boolean> {
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   const suggested = (map.name || map.file.replace(/\.xml$/i, '') || 'Map').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.damap'
@@ -1728,6 +1739,7 @@ api.onMenu(async a => {
     case 'save': return save(false)
     case 'make-picture': return makePictures()
     case 'save-as': return save(true)
+    case 'save-genie': return saveGenie()
     case 'save-then-close': if (await save(false)) api.closeNow(); return
     case 'undo': return undo()
     case 'redo': return redo()

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   open: () => ipcRenderer.invoke('open'),
   importGenie: () => ipcRenderer.invoke('import'),
   save: (path: string | null, text: string, suggested: string) => ipcRenderer.invoke('save', { path, text, suggested }),
+  saveGenie: (text: string, suggested: string) => ipcRenderer.invoke('save-genie', { text, suggested }) as Promise<string | null>,
   confirm: (msg: string, detail: string) => ipcRenderer.invoke('confirm', msg, detail),
   setDirty: (d: boolean) => ipcRenderer.send('dirty', d),
   setTitle: (t: string) => ipcRenderer.send('title', t),

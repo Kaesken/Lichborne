@@ -51,6 +51,7 @@ function menu() {
       { type: 'separator' },
       { label: 'Save', click: () => send('save') },
       { label: 'Save as…', click: () => send('save-as') },
+      { label: 'Save as Genie map (.xml)…', click: () => send('save-genie') },
       { label: 'Make picture', click: () => send('make-picture') },
       { label: 'Show saved maps folder', click: () => shell.openPath(mapsFolder()) },
       { label: 'Choose Lich folder…', click: () => chooseLichFolder() },
@@ -252,6 +253,16 @@ ipcMain.handle('save', async (_e, args: { path: string | null; text: string; sug
     p = r.filePath.toLowerCase().endsWith('.damap') ? r.filePath : r.filePath + '.damap'
   }
   // write to a temp file first so a failed save never leaves half a map
+  const tmp = p + '.tmp'
+  fs.writeFileSync(tmp, args.text, 'utf8')
+  fs.renameSync(tmp, p)
+  return p
+})
+// a Genie map: the .xml only, saved wherever the user picks (Genie's Maps folder)
+ipcMain.handle('save-genie', async (_e, args: { text: string; suggested: string }) => {
+  const r = await dialog.showSaveDialog(win!, { title: 'Save as Genie map', defaultPath: path.join(mapsFolder(), args.suggested), filters: [{ name: 'Genie map', extensions: ['xml'] }] })
+  if (r.canceled || !r.filePath) return null
+  const p = r.filePath.toLowerCase().endsWith('.xml') ? r.filePath : r.filePath + '.xml'
   const tmp = p + '.tmp'
   fs.writeFileSync(tmp, args.text, 'utf8')
   fs.renameSync(tmp, p)
