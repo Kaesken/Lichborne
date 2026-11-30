@@ -34,6 +34,10 @@
       <button id="materials-btn" title="Materials (M): trees, plazas, docks, ships, lakes and cemeteries to place on the map. They're painted into its picture.">🌳 Materials</button>
       <button id="preview" title="Preview: opens this map in a window the way Lichborne's Da'Maps shows it, in Lichborne's dark theme (or its light one with View → Light background). Unsaved changes included. Look only.">👁 Preview</button>
     </div>
+    <div class="group find">
+      <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Find room # or name" title="Find a room (Ctrl+F): its room # on this map, a Lich room #, or part of its title. Also finds exits that lead to a room # that isn't on the map.">
+      <div id="find-results" hidden></div>
+    </div>
     <div class="spacer"></div>
     <div class="group">
       <button id="latest" title="Get the latest official maps from the Da-Maps GitHub. Maps you've changed are only replaced if you say so.">⇩ Latest maps</button>
@@ -105,6 +109,7 @@
       <li>Mouse wheel zooms. Drag with the right or middle button (or hold Space) to move the map. <b>F</b> fits the map to the window.</li>
       <li>Arrow keys nudge the selected rooms; Shift+arrow nudges further.</li>
       <li><b>Del</b> deletes the selection, even with the cursor in an empty box (like a new room's Title). <b>Ctrl+Z</b> / <b>Ctrl+Y</b> undo and redo. <b>Ctrl+S</b> saves.</li>
+      <li><b>Ctrl+F</b> (or the <b>Find</b> box) finds a room by its room #, a Lich room #, or part of its title. A number no room has finds the exits leading to it.</li>
     </ul>
     <h3>Rooms</h3>
     <ul>

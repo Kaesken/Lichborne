@@ -562,6 +562,74 @@ async function sendPreview() {
   } finally { previewBusy = false }
 }
 
+// ── Find a room ─────────────────────────────────────────────────────────────
+// By its room # on this map, a Lich room #, or part of its title. A number no room has
+// also finds the exits that lead to it, so a missing room can be tracked down.
+type FindHit = { id: number; text: string; why: string }
+const findBox = $<HTMLInputElement>('#find')
+const findList = $<HTMLDivElement>('#find-results')
+let findHits: FindHit[] = [], findOn = 0
+
+function roomLine(r: DaMapRoom) { return `#${r.id} ${r.title || '(no title)'}` }
+function findRoomsFor(q: string): FindHit[] {
+  q = q.trim()
+  if (!q) return []
+  const hits: FindHit[] = [], seen = new Set<string>()
+  const add = (r: DaMapRoom, why: string) => { const k = `${r.id}|${why}`; if (!seen.has(k)) { seen.add(k); hits.push({ id: r.id, text: roomLine(r), why }) } }
+  const num = /^#?\s*(\d+)$/.exec(q)
+  if (num) {
+    const n = Number(num[1])
+    const own = byId.get(n)
+    if (own) add(own, `Room #${n} on this map · ${floorName(own.z)}`)
+    else for (const r of map.rooms) if (r.exits.some(x => x.to === n)) add(r, `No room #${n} on this map: this room has an exit "${r.exits.find(x => x.to === n)!.move || '?'}" to it · ${floorName(r.z)}`)
+    const onMap = map.rooms.filter(r => (r.lich ?? lichOf.get(r.id)) === n)
+    for (const r of onMap) add(r, `Lich room #${n}${r.lich ? ' (set by hand)' : ''} · ${floorName(r.z)}`)
+    if (!onMap.length && lichDb?.has(n)) {
+      const lr = lichDb.get(n)!
+      for (const r of map.rooms) {
+        const l = r.lich ?? lichOf.get(r.id)
+        const way = l != null ? lichDb.get(l)?.wayto?.[String(n)] : undefined
+        if (way !== undefined) add(r, `Lich #${n} (${lichTitle(lr) || 'untitled'}) isn't on this map: Lich has an exit "${typeof way === 'string' ? way : 'script'}" to it from here · ${floorName(r.z)}`)
+      }
+      if (!hits.length) return [{ id: -1, text: `Lich #${n}: ${lichTitle(lr) || 'untitled'}`, why: 'Not on this map, and no room here leads to it in Lich\'s map' }]
+    }
+    return hits
+  }
+  const low = q.toLowerCase()
+  for (const r of map.rooms) {
+    if (hits.length >= 40) break
+    if (r.title.toLowerCase().includes(low)) add(r, floorName(r.z))
+    else if (r.aliases?.some(a => a.toLowerCase().includes(low))) add(r, `Also called ${r.aliases.find(a => a.toLowerCase().includes(low))} · ${floorName(r.z)}`)
+  }
+  return hits
+}
+function renderFind() {
+  findList.replaceChildren()
+  if (!findBox.value.trim()) { findList.hidden = true; return }
+  findList.hidden = false
+  if (!findHits.length) { findList.append(h('div', { class: 'none' }, 'No room found')); return }
+  findHits.forEach((f, i) => {
+    const b = h('button', { class: i === findOn ? 'on' : '' }, f.text, h('span', { class: 'why' }, f.why)) as HTMLButtonElement
+    b.onmousedown = ev => { ev.preventDefault(); pickFind(i) }
+    findList.append(b)
+  })
+}
+function pickFind(i: number) {
+  const f = findHits[i]
+  if (!f || f.id < 0) return
+  showRooms([f.id])
+  findList.hidden = true
+}
+findBox.addEventListener('input', () => { findHits = findRoomsFor(findBox.value); findOn = 0; renderFind() })
+findBox.addEventListener('focus', () => { if (findBox.value.trim()) { findHits = findRoomsFor(findBox.value); renderFind() } })
+findBox.addEventListener('blur', () => { findList.hidden = true })
+findBox.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); findOn = Math.min(findHits.length - 1, findOn + 1); renderFind() }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); findOn = Math.max(0, findOn - 1); renderFind() }
+  else if (e.key === 'Enter') { e.preventDefault(); pickFind(findOn) }
+  else if (e.key === 'Escape') { findList.hidden = true; findBox.blur() }
+})
+
 /** Select rooms and bring them into view, going to their floor if none are on this one. */
 function showRooms(ids: number[]) {
   const rooms = ids.map(id => byId.get(id)).filter((r): r is DaMapRoom => !!r)
@@ -1490,6 +1558,7 @@ function hasTextToDelete(t: EventTarget | null): boolean {
 window.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
   if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(e.shiftKey); return }
+  if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); findBox.focus(); findBox.select(); return }
   // Delete still deletes the selection from a box with nothing in it to
   // delete: an empty text box (a new room's Title has the cursor), a list or
   // a tick-box. Backspace only ever edits text.

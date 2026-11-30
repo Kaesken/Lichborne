@@ -22,6 +22,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 #toolbar .group { display: flex; align-items: center; gap: 4px; }
 #toolbar button { white-space: nowrap; padding: 4px 8px; }
 #toolbar .spacer { flex: 1; }
+#toolbar .find { position: relative; }
+#find { width: 190px; padding: 4px 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font: inherit; }
+#find-results { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; width: 380px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 4px; }
+#find-results button { display: block; width: 100%; text-align: left; white-space: normal; padding: 5px 7px; border: 0; background: transparent; color: var(--text); border-radius: 4px; }
+#find-results button:hover, #find-results button.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+#find-results .why { display: block; color: var(--muted); font-size: 0.86em; }
+#find-results .none { padding: 6px 8px; color: var(--muted); }
 #toolbar label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
 
 button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 4px 10px; cursor: pointer; line-height: 1.2; }
