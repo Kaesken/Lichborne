@@ -155,8 +155,9 @@ export function paintFloor(g: CanvasRenderingContext2D, m: DaMapFile, z: number,
     if (!mine.length) continue
     if (kind === 'bridge-stone') { for (const e of mine) stoneBridge(p, b, byId.get(e.a)!, byId.get(e.b)!); continue }
     const chains = chainsOf(mine, byId).sort((x, y) => chainLength(x, byId) - chainLength(y, byId))
-    // bridges are all straight; roads and dirt paths go straight along north/south/east/west runs and curve elsewhere; rivers always curve
-    const mode = kind === 'bridge' ? 'straight' : kind === 'river' ? 'curve' : 'mixed'
+    // roads, dirt paths and bridges go straight from room to room and turn at an angle
+    // (a curve through rooms at an angle bent much too far, Kaesken); rivers curve
+    const mode = kind === 'river' ? 'curve' : 'straight'
     for (const c of chains) strip(p, b[kind as Strip], WIDTH[kind as Strip], c.map(id => byId.get(id)!), kind === 'bridge', mode)
   }
   layer('trees')
@@ -367,8 +368,24 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
   const at = rooms.map(r => ({ x: r.x, y: r.y }))
   // the points where a piece runs on past the room so the corner is filled (a bridge: every inner room)
   const corners = new Set<Pt>()
-  const pts = straight ? at : mode === 'mixed' ? mixedPath(at, closed, corners) : straightRuns(smooth(at, closed))
-  if (straight) for (let i = 1; i < pts.length - 1; i++) corners.add(pts[i])
+  const pts = straight ? straightRuns(at) : mode === 'mixed' ? mixedPath(at, closed, corners) : straightRuns(smooth(at, closed))
+  if (straight) {
+    for (let i = 1; i < pts.length - 1; i++) corners.add(pts[i])
+    if (closed && pts.length > 3) { corners.add(pts[0]); corners.add(pts[pts.length - 1]) }
+  }
+  // how far each piece runs on past a corner: just enough for the outer edges to meet
+  // (half a width at a right angle, less at a gentle turn, capped at a sharp one)
+  const ext = new Map<Pt, number>()
+  const n = pts.length
+  pts.forEach((q, i) => {
+    if (!corners.has(q)) return
+    const prev = i > 0 ? pts[i - 1] : closed ? pts[n - 2] : null
+    const next = i < n - 1 ? pts[i + 1] : closed ? pts[1] : null
+    if (!prev || !next) return
+    const a1 = Math.atan2(q.y - prev.y, q.x - prev.x), a2 = Math.atan2(next.y - q.y, next.x - q.x)
+    let t = Math.abs(a1 - a2); if (t > Math.PI) t = 2 * Math.PI - t
+    ext.set(q, Math.min(width, (width / 2) * Math.tan(t / 2)))
+  })
   const { w: iw, h: ih } = sizeOf(img)
   const unitsPerImg = width * ih / iw          // how long one copy of the image is, along the path
   const g = p.g
@@ -391,7 +408,7 @@ function strip(p: Paint, img: CanvasImageSource, width: number, rooms: DaMapRoom
     if (len < 1e-6) continue
     if (corners.has(a) || corners.has(b)) {
       // at a turn each piece runs on half a width past the room, so the corner is filled, not notched
-      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, e0 = corners.has(a) ? width / 2 : 0, e1 = corners.has(b) ? width / 2 : 0
+      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, e0 = ext.get(a) ?? 0, e1 = ext.get(b) ?? 0
       a = { x: a.x - ux * e0, y: a.y - uy * e0 }; b = { x: b.x + ux * e1, y: b.y + uy * e1 }
       len += e0 + e1
     }
