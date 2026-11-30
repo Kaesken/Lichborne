@@ -182,6 +182,24 @@ function applyView() {
 }
 const nextId = () => map.rooms.reduce((m, r) => Math.max(m, r.id), 0) + 1
 
+/** After a floor change: keep the view if any of the new floor is on screen; otherwise slide
+ *  (same zoom) so the floor is centred. Floors share coordinates, so a floor drawn over the
+ *  one you were on stays put instead of jumping about. */
+function bringFloorIntoView() {
+  const xs: number[] = [], ys: number[] = []
+  for (const r of map.rooms) if (r.z === floor) { xs.push(r.x); ys.push(r.y) }
+  for (const l of map.labels) if (l.z === floor) { xs.push(l.x); ys.push(l.y) }
+  for (const t of map.materials ?? []) if (t.z === floor) { xs.push(t.x); ys.push(t.y) }
+  const rect = svg.getBoundingClientRect()
+  if (!xs.length || !rect.width) return
+  const x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys)
+  const sx1 = x1 * view.s + view.tx, sx2 = x2 * view.s + view.tx, sy1 = y1 * view.s + view.ty, sy2 = y2 * view.s + view.ty
+  if (sx2 >= 0 && sx1 <= rect.width && sy2 >= 0 && sy1 <= rect.height) return
+  view.tx = rect.width / 2 - ((x1 + x2) / 2) * view.s
+  view.ty = rect.height / 2 - ((y1 + y2) / 2) * view.s
+  applyView()
+}
+
 function fit() {
   const rooms = map.rooms.filter(r => r.z === floor)
   const labels = map.labels.filter(l => l.z === floor)
@@ -1531,6 +1549,7 @@ function changeFloor(dir: number) {
   if (next == null) return
   floor = next
   select([])
+  bringFloorIntoView()
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────
@@ -1657,7 +1676,7 @@ api.onMenu(async a => {
 // ── Toolbar ─────────────────────────────────────────────────────────────────
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('#tools button')) b.onclick = () => setTool(b.dataset.tool as Tool)
-;($('#floor') as HTMLSelectElement).onchange = e => { floor = Number((e.target as HTMLSelectElement).value); select([]) }
+;($('#floor') as HTMLSelectElement).onchange = e => { floor = Number((e.target as HTMLSelectElement).value); select([]); bringFloorIntoView() }
 $('#floor-add').onclick = () => { const top = Math.max(...floors()); extraFloors.add(top + 1); floor = top + 1; select([]) }
 $('#fit').onclick = () => { fit(); updateStatus() }
 $('#art-toggle').onclick = toggleArt
