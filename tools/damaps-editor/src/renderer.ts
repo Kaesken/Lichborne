@@ -951,6 +951,7 @@ function renderLabelProps(i: number) {
   props.append(field('Text', t))
   props.append(field('X', numBox(l.x, v => { l.x = v! })))
   props.append(field('Y', numBox(l.y, v => { l.y = v! })))
+  props.append(field('Floor', numBox(l.z ?? 0, v => { l.z = v! }), '0 is the ground floor, 1 upstairs, -1 below'))
   const del = h('button', { class: 'danger' }, 'Delete place name')
   del.onclick = () => deleteSelection()
   props.append(h('div', { class: 'row' }, del))
@@ -998,9 +999,25 @@ function renderLabelsProps() {
   const n = selLabels.size
   props.append(h('h2', {}, `${n} place names selected`))
   props.append(h('p', { class: 'hint' }, 'Drag any of them to move them all. Arrow keys nudge them. Click one on its own to edit its text.'))
+  props.append(h('h2', {}, 'Floor'))
+  props.append(field('Move to', floorMover([])))
   const del = h('button', { class: 'danger' }, `Delete ${n} place names`)
   del.onclick = () => deleteSelection()
   props.append(h('div', { class: 'row' }, del))
+}
+
+/** A floor list that moves these rooms, and the selected place names, to another floor. */
+function floorMover(rooms: DaMapRoom[]): HTMLSelectElement {
+  const fl = h('select') as HTMLSelectElement
+  const fls = [...new Set([...floors(), floor + 1, floor - 1])].sort((a, b) => b - a)
+  fl.innerHTML = fls.map(z => `<option value="${z}">${floorName(z)}</option>`).join('')
+  fl.value = String(floor)
+  fl.onchange = () => change(() => {
+    const z = Number(fl.value)
+    rooms.forEach(r => { r.z = z })
+    for (const i of selLabels) map.labels[i].z = z
+  })
+  return fl
 }
 
 function renderManyProps(rooms: DaMapRoom[]) {
@@ -1009,13 +1026,8 @@ function renderManyProps(rooms: DaMapRoom[]) {
   props.append(h('p', { class: 'hint' }, 'Drag any of them to move them all. Arrow keys nudge them.'))
   props.append(h('h2', {}, 'Colour for all'))
   props.append(colorPicker(undefined, c => rooms.forEach(r => { if (c) r.color = c; else delete r.color })))
-  const fl = h('select') as HTMLSelectElement
-  const fls = [...new Set([...floors(), floor + 1, floor - 1])].sort((a, b) => b - a)
-  fl.innerHTML = fls.map(z => `<option value="${z}">${floorName(z)}</option>`).join('')
-  fl.value = String(floor)
-  fl.onchange = () => change(() => rooms.forEach(r => { r.z = Number(fl.value) }))
   props.append(h('h2', {}, 'Floor'))
-  props.append(field('Move to', fl))
+  props.append(field('Move to', floorMover(rooms)))
   // the picture: what the paths between them are, and whether they're one building
   const ids = new Set(rooms.map(r => r.id))
   const pairs: [DaMapRoom, DaMapRoom][] = []
@@ -1408,8 +1420,11 @@ window.addEventListener('mouseup', e => {
     const x1 = Math.min(d.start.x, w.x), x2 = Math.max(d.start.x, w.x), y1 = Math.min(d.start.y, w.y), y2 = Math.max(d.start.y, w.y)
     if ((x2 - x1) * view.s < 3 && (y2 - y1) * view.s < 3) return
     const inBox = map.rooms.filter(r => r.z === floor && r.x >= x1 && r.x <= x2 && r.y >= y1 && r.y <= y2).map(r => r.id)
-    // place names whose corner is in the box come along too
-    const inBoxL = map.labels.map((l, i) => ({ l, i })).filter(({ l }) => (l.z ?? 0) === floor && l.x >= x1 && l.x <= x2 && l.y >= y1 && l.y <= y2).map(({ i }) => i)
+    // place names the box touches come along too (any part of the words)
+    const inBoxL = [...svg.querySelectorAll<SVGGraphicsElement>('.lbl[data-label] text')].filter(t => {
+      const b = t.getBBox()
+      return b.x <= x2 && b.x + b.width >= x1 && b.y <= y2 && b.y + b.height >= y1
+    }).map(t => Number(t.closest('.lbl')!.getAttribute('data-label')))
     if (!d.add && !inBox.length && inBoxL.length === 1) select([], inBoxL[0])
     else select(d.add ? [...selRooms, ...inBox] : inBox, null, d.add ? [...selLabels, ...(selLabel != null ? [selLabel] : []), ...inBoxL] : inBoxL)
   } else if (d.kind === 'link') {
